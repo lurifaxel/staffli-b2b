@@ -26,7 +26,7 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 
 * **Framework:** [Next.js 14+](https://nextjs.org) (App Router)
 * **Database & Storage:** [Supabase](https://supabase.com) (Postgres + S3-compatible Storage)
-* **AI & Search:** [OpenAI API](https://openai.com) (Logic) + [Tavily API](https://tavily.com) (Live Web Search)
+* **AI & Search:** [Gemini API](https://ai.google.dev/gemini-api/docs) (Logic) + [Tavily API](https://tavily.com) (Live Web Search)
 * **Email Backend:** `imap-simple` (IMAP Connection) + `mailcomposer` (MIME generation)
 * **PDF Generation:** `jspdf` / `html2canvas`
 
@@ -51,7 +51,7 @@ IMAP_HOST=imap.one.com
 IMAP_PORT=993
 
 # AI SERVICES
-OPENAI_API_KEY=sk-...
+GEMINI_API_KEY=...
 TAVILY_API_KEY=tvly-...
 
 ```

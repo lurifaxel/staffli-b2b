@@ -6,9 +6,17 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:apply": "bash scripts/db-apply.sh",
+    "db:verify": "bash scripts/db-verify.sh"
   },
   "dependencies": {
+    "@google/genai": "^1.35.0",
+    "@supabase/supabase-js": "^2.90.1",
+    "@tavily/core": "^0.6.4",
+    "imap-simple": "^5.1.0",
+    "jspdf": "^4.0.0",
+    "mailcomposer": "^4.0.2",
     "next": "16.1.1",
     "react": "19.2.3",
     "react-dom": "19.2.3"

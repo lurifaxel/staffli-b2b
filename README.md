@@ -1,36 +1,105 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Staffli B2B tool
 
-## Getting Started
+A custom internal tool built to automate B2B sales workflows for Staffli. Staffli is a business that creates and sells coloring books for children. This application handles deep lead research using AI, manages image generation (PDFs/Images) via cloud storage, and interacts directly with One.com IMAP servers to generate email drafts. The PDFs created using this tool can be uploaded to a print provider for creating the final product and sent to customers.
 
-First, run the development server:
+## ⚡ Features
+
+### 1. 📧 Email Draft Automation (One.com Integration)
+
+* **Direct IMAP Injection:** Connects to One.com (`imap.one.com`) to append emails directly to the `Drafts` folder.
+* **Templates & Free-text:** Supports structured templates or standard free-text entry.
+* **No Auto-Send:** intentionally creates drafts for manual review before sending.
+
+### 2. 🕵️‍♂️ AI Deep Research Agent
+
+* **Autonomous Research:** Uses **Tavily API** to search the live web for organizations and specific roles (e.g., "Marketing Managers at Construction firms in Sweden").
+* **Lead Management:** AI parses results into clean JSON. Users can add comments and store notes on leads in the database.
+
+### 3. 📂 Cloud Asset Management
+
+* **Off-Device Storage:** Generates Images and PDFs in the browser.
+* **Supabase Storage:** Uploads assets directly to Supabase buckets (`files`), ensuring no files clutter the local machine.
+
+---
+
+## 🛠️ Tech Stack
+
+* **Framework:** [Next.js 14+](https://nextjs.org) (App Router)
+* **Database & Storage:** [Supabase](https://supabase.com) (Postgres + S3-compatible Storage)
+* **AI & Search:** [OpenAI API](https://openai.com) (Logic) + [Tavily API](https://tavily.com) (Live Web Search)
+* **Email Backend:** `imap-simple` (IMAP Connection) + `mailcomposer` (MIME generation)
+* **PDF Generation:** `jspdf` / `html2canvas`
+
+---
+
+## 🚀 Getting Started
+
+### 1. Environment Setup
+
+Rename `.env.example` to `.env.local` and add the following keys. **This is critical for the app to function.**
+
+```bash
+# SUPABASE (Database & Storage)
+NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
+SUPABASE_SECRET_KEY=your_supabase_secret_key
+
+# ONE.COM IMAP SETTINGS (For creating Drafts)
+IMAP_USER=your_email@yourdomain.com
+IMAP_PASSWORD=your_email_password
+IMAP_HOST=imap.one.com
+IMAP_PORT=993
+
+# AI SERVICES
+OPENAI_API_KEY=sk-...
+TAVILY_API_KEY=tvly-...
+
+```
+
+### 2. Installation
+
+```bash
+npm install
+# Installs dependencies including:
+# @supabase/supabase-js openai @tavily/core imap-simple mailcomposer jspdf
+
+```
+
+### 3. Run Locally
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](https://www.google.com/search?q=http://localhost:3000) to view the dashboard.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 🗄️ Database & Storage Setup (Supabase)
 
-## Learn More
+1. **Storage:** Create a new public bucket named `files`.
+2. **Database:** Run the SQL schema (located in `/supabase/schema.sql` if applicable) to create the `leads` and `notes` tables.
 
-To learn more about Next.js, take a look at the following resources:
+---
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## 📦 Deployment
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+This project is optimized for [Vercel](https://vercel.com).
 
-## Deploy on Vercel
+1. Push code to GitHub.
+2. Import project in Vercel.
+3. **Important:** Paste all variables from `.env.local` into the Vercel Environment Variables settings.
+4. Deploy.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+---
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### 🤖 Context for AI Assistants
+
+*If you are an LLM reading this repo context:*
+
+* This app uses `imap-simple` to **APPEND** messages to the `Drafts` mailbox. Do not use SMTP.
+* Use `Tavily` for external data gathering, not generic scraping.
+* Images/PDFs should be uploaded as `Blob` objects to Supabase Storage using the JS SDK.
+
+---

@@ -8,6 +8,7 @@ type LeadSource = {
 };
 
 type Lead = {
+  id?: number;
   name: string;
   role: string;
   company: string;
@@ -19,6 +20,7 @@ type Lead = {
   phone?: string;
   summary: string;
   sources: LeadSource[];
+  status?: string;
 };
 
 type ResearchResponse = {
@@ -46,6 +48,10 @@ export default function Home() {
   const [existingLeads, setExistingLeads] = useState<Lead[]>([]);
   const [loadingExisting, setLoadingExisting] = useState(false);
   const [existingError, setExistingError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [draftStatus, setDraftStatus] = useState<string | null>(null);
+  const [draftLeadId, setDraftLeadId] = useState<number | null>(null);
 
   const loadExistingLeads = async () => {
     setLoadingExisting(true);
@@ -67,6 +73,60 @@ export default function Home() {
   useEffect(() => {
     void loadExistingLeads();
   }, []);
+
+  const handleCsvImport = async (file: File | null) => {
+    if (!file) {
+      return;
+    }
+    setImporting(true);
+    setImportStatus(null);
+    try {
+      const csvText = await file.text();
+      const res = await fetch("/api/leads/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ csvText }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.error || "Failed to import leads.");
+      }
+      setImportStatus(
+        `Imported ${payload.inserted} new, updated ${payload.updated}, skipped ${payload.skipped}.`
+      );
+      await loadExistingLeads();
+    } catch (err) {
+      setImportStatus(
+        err instanceof Error ? err.message : "CSV import failed."
+      );
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleDraft = async (leadId?: number) => {
+    if (!leadId) {
+      return;
+    }
+    setDraftLeadId(leadId);
+    setDraftStatus(null);
+    try {
+      const res = await fetch("/api/email-drafts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leadId }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.error || "Failed to create draft.");
+      }
+      setDraftStatus(`Draft created for ${payload.recipient}.`);
+    } catch (err) {
+      setDraftStatus(err instanceof Error ? err.message : "Draft failed.");
+    } finally {
+      setDraftLeadId(null);
+    }
+  };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -188,6 +248,30 @@ export default function Home() {
                 Refresh
               </button>
             </div>
+            <div className="mt-4 rounded border border-dashed border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+              <div className="font-semibold text-slate-700">
+                Import leads from CSV
+              </div>
+              <p className="mt-1">
+                CSV headers supported: name, email, role, company, location,
+                phone, summary, notes, linkedin_url.
+              </p>
+              <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700">
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  className="hidden"
+                  onChange={(event) =>
+                    void handleCsvImport(event.target.files?.[0] ?? null)
+                  }
+                  disabled={importing}
+                />
+                {importing ? "Importing..." : "Choose CSV"}
+              </label>
+              {importStatus ? (
+                <p className="mt-2 text-xs text-slate-500">{importStatus}</p>
+              ) : null}
+            </div>
             {loadingExisting ? (
               <p className="mt-3 text-sm text-slate-500">Loading...</p>
             ) : null}
@@ -222,9 +306,29 @@ export default function Home() {
                       {lead.summary}
                     </div>
                   ) : null}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleDraft(lead.id)}
+                      disabled={!lead.email || draftLeadId === lead.id}
+                      className="rounded border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 disabled:opacity-50"
+                    >
+                      {draftLeadId === lead.id
+                        ? "Creating draft..."
+                        : "Create email draft"}
+                    </button>
+                    {lead.email ? null : (
+                      <span className="text-xs text-slate-400">
+                        Email required
+                      </span>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
+            {draftStatus ? (
+              <p className="mt-3 text-xs text-slate-500">{draftStatus}</p>
+            ) : null}
           </div>
 
           <div className="rounded-lg border border-slate-200 bg-white p-5">

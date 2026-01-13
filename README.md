@@ -7,13 +7,14 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 ### 1. 📧 Email Draft Automation (One.com Integration)
 
 * **Direct IMAP Injection:** Connects to One.com (`imap.one.com`) to append emails directly to the `Drafts` folder.
-* **Templates & Free-text:** Supports structured templates or standard free-text entry.
+* **Templates & Free-text:** Supports structured templates or standard free-text entry, including a default outreach template that inserts the recipient name.
 * **No Auto-Send:** intentionally creates drafts for manual review before sending.
 
 ### 2. 🕵️‍♂️ AI Deep Research Agent
 
 * **Autonomous Research:** Uses **Tavily API** to search the live web for organizations and specific roles (e.g., "Marketing Managers at Construction firms in Sweden").
 * **Lead Management:** AI parses results into clean JSON. Users can add comments and store notes on leads in the database.
+* **CSV Import:** Upload CSVs to add new leads and enrich existing records without creating duplicates.
 
 ### 3. 📂 Cloud Asset Management
 

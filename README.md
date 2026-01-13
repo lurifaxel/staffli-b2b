@@ -32,6 +32,20 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 
 ---
 
+## ✅ Local Requirements
+
+You need the Postgres CLI (`psql`) installed to apply/verify database migrations.
+
+### macOS
+
+```bash
+brew install libpq
+echo 'export PATH="/opt/homebrew/opt/libpq/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
+---
+
 ## 🚀 Getting Started
 
 ### 1. Environment Setup
@@ -40,7 +54,8 @@ Rename `.env.example` to `.env.local` and add the following keys. **This is crit
 
 ```bash
 # SUPABASE (Database & Storage)
-NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
+NEXT_PUBLIC_SUPABASE_PROJECT_URL=your_supabase_project_url
+SUPABASE_URL=your_supabase_postgres_url
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
 SUPABASE_SECRET_KEY=your_supabase_secret_key
 

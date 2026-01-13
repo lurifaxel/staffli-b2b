@@ -13,6 +13,11 @@ type Lead = {
   role: string;
   company: string;
   location?: string;
+  email?: string;
+  linkedinUrl?: string;
+  relevanceScore?: number | null;
+  notes?: string;
+  phone?: string;
   summary: string;
   sources: LeadSource[];
 };
@@ -23,6 +28,11 @@ type ResearchResponse = {
   leads: Lead[];
   sources: LeadSource[];
   stored: boolean;
+  inserted: number;
+  resultCount: number;
+  rawLeadCount: number;
+  emailLeadCount: number;
+  responseTimeMs: number;
   dbError?: string;
 };
 
@@ -41,6 +51,10 @@ function safeJsonParse(text: string) {
     }
     return null;
   }
+}
+
+function quoteValue(value: string) {
+  return `"${value.replace(/"/g, '\\"')}"`;
 }
 
 export async function POST(req: Request) {
@@ -67,7 +81,7 @@ export async function POST(req: Request) {
     const tvly = tavily({ apiKey: tavilyKey });
     const search = await tvly.search(query, {
       searchDepth: "advanced",
-      maxResults: Math.min(Math.max(maxResults, 3), 12),
+      maxResults: Math.min(Math.max(maxResults, 1), 12),
       includeAnswer: true,
       includeRawContent: "text",
     });
@@ -86,7 +100,8 @@ export async function POST(req: Request) {
       )
       .join("\n");
 
-    const prompt = `You are a sales research assistant. Build a lightweight lead list for the request below.
+    const prompt = `You are a sales research assistant focused on finding valid email addresses for sales outreach.
+Build a lightweight lead list for the request below.
 Return JSON only with this shape:
 {
   "notes": string,
@@ -96,6 +111,11 @@ Return JSON only with this shape:
       "role": string,
       "company": string,
       "location": string,
+      "email": string,
+      "linkedin_url": string,
+      "relevance_score": number,
+      "notes": string,
+      "phone": string,
       "summary": string,
       "sources": [{ "title": string, "url": string }]
     }
@@ -103,6 +123,10 @@ Return JSON only with this shape:
 }
 
 Rules:
+- Only return leads that include a valid email address.
+- Do not include leads without an email.
+- Prefer company-domain emails over generic ones when possible.
+- Only use emails explicitly present in the sources; do not guess.
 - Keep leads concise and high-confidence based on the sources.
 - If a name is unknown, use "Unknown".
 - Use only provided sources.
@@ -130,36 +154,108 @@ ${context}`.trim();
     const parsed = safeJsonParse(responseText);
 
     const notes = typeof parsed?.notes === "string" ? parsed.notes : "";
-    const leads: Lead[] = Array.isArray(parsed?.leads)
-      ? parsed.leads.map((lead: Lead) => ({
-          name: lead?.name || "Unknown",
-          role: lead?.role || "Unknown",
-          company: lead?.company || "Unknown",
-          location: lead?.location || "",
-          summary: lead?.summary || "",
-          sources: Array.isArray(lead?.sources) ? lead.sources : [],
-        }))
+    const rawLeads: Lead[] = Array.isArray(parsed?.leads)
+      ? parsed.leads
+          .map((lead: Lead) => ({
+            name: lead?.name || "Unknown",
+            role: lead?.role || "Unknown",
+            company: lead?.company || "Unknown",
+            location: lead?.location || "",
+            email: lead?.email || "",
+            linkedinUrl: lead?.linkedin_url || lead?.linkedinUrl || "",
+            relevanceScore:
+              typeof lead?.relevance_score === "number"
+                ? Math.round(lead.relevance_score)
+                : null,
+            notes: lead?.notes || "",
+            phone: lead?.phone || "",
+            summary: lead?.summary || "",
+            sources: Array.isArray(lead?.sources) ? lead.sources : [],
+          }))
       : [];
+    const leads = rawLeads.filter((lead) => {
+      const email = lead.email?.toLowerCase() || "";
+      return email && email !== "unknown";
+    });
 
     let stored = false;
     let dbError: string | undefined;
+    let inserted = 0;
 
     const supabase = getSupabaseAdmin();
     if (supabase && leads.length) {
-      const inserts = leads.map((lead) => ({
-        name: lead.name,
-        role: lead.role,
-        company: lead.company,
-        summary: lead.summary,
-        sources: lead.sources,
-        research_query: query,
+      const normalized = leads.map((lead) => ({
+        ...lead,
+        email: lead.email?.toLowerCase() || "",
       }));
+      const emails = normalized
+        .map((lead) => lead.email)
+        .filter((email) => email && email !== "unknown");
+      const names = normalized.map((lead) => lead.name);
+      const companies = normalized.map((lead) => lead.company);
 
-      const { error } = await supabase.from("leads").insert(inserts);
-      if (error) {
-        dbError = error.message;
+      const existing = supabase
+        .from("leads")
+        .select("id,name,company,email")
+        .or(
+          [
+            emails.length
+              ? `email.in.(${emails.map((email) => quoteValue(email)).join(",")})`
+              : "",
+            names.length && companies.length
+              ? `and(name.in.(${names.map((name) => quoteValue(name)).join(",")}),company.in.(${companies.map((company) => quoteValue(company)).join(",")}))`
+              : "",
+          ]
+            .filter(Boolean)
+            .join(",")
+        );
+
+      const { data: existingRows, error: existingError } = await existing;
+      if (existingError) {
+        dbError = existingError.message;
       } else {
-        stored = true;
+        const existingEmailSet = new Set(
+          (existingRows || [])
+            .map((row) => row.email?.toLowerCase())
+            .filter(Boolean)
+        );
+        const existingNameCompanySet = new Set(
+          (existingRows || []).map(
+            (row) => `${row.name || ""}::${row.company || ""}`.toLowerCase()
+          )
+        );
+
+        const uniqueLeads = normalized.filter((lead) => {
+          if (lead.email && lead.email !== "unknown") {
+            return !existingEmailSet.has(lead.email);
+          }
+          const key = `${lead.name}::${lead.company}`.toLowerCase();
+          return !existingNameCompanySet.has(key);
+        });
+
+        if (uniqueLeads.length) {
+          const inserts = uniqueLeads.map((lead) => ({
+            name: lead.name,
+            role: lead.role,
+            company: lead.company,
+            email: lead.email || null,
+            linkedin_url: lead.linkedinUrl || null,
+            relevance_score: lead.relevanceScore ?? null,
+            notes: lead.notes || null,
+            summary: lead.summary,
+            phone: lead.phone || null,
+          }));
+
+          const { error } = await supabase.from("leads").insert(inserts);
+          if (error) {
+            dbError = error.message;
+          } else {
+            stored = true;
+            inserted = uniqueLeads.length;
+          }
+        } else {
+          stored = true;
+        }
       }
     }
 
@@ -169,6 +265,11 @@ ${context}`.trim();
       leads,
       sources,
       stored,
+      inserted,
+      resultCount: sources.length,
+      rawLeadCount: rawLeads.length,
+      emailLeadCount: leads.length,
+      responseTimeMs: search?.responseTime ?? 0,
       ...(dbError ? { dbError } : {}),
     };
 

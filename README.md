@@ -7,13 +7,14 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 ### 1. 📧 Email Draft Automation (One.com Integration)
 
 * **Direct IMAP Injection:** Connects to One.com (`imap.one.com`) to append emails directly to the `Drafts` folder.
-* **Templates & Free-text:** Supports structured templates or standard free-text entry.
+* **Templates & Free-text:** Supports structured templates or standard free-text entry, including a default outreach template that inserts the recipient name.
 * **No Auto-Send:** intentionally creates drafts for manual review before sending.
 
 ### 2. 🕵️‍♂️ AI Deep Research Agent
 
 * **Autonomous Research:** Uses **Tavily API** to search the live web for organizations and specific roles (e.g., "Marketing Managers at Construction firms in Sweden").
 * **Lead Management:** AI parses results into clean JSON. Users can add comments and store notes on leads in the database.
+* **CSV Import:** Upload CSVs to add new leads and enrich existing records without creating duplicates.
 
 ### 3. 📂 Cloud Asset Management
 
@@ -64,6 +65,7 @@ IMAP_USER=your_email@yourdomain.com
 IMAP_PASSWORD=your_email_password
 IMAP_HOST=imap.one.com
 IMAP_PORT=993
+IMAP_DRAFTS_MAILBOX=INBOX.Drafts
 
 # AI SERVICES
 GEMINI_API_KEY=...
@@ -76,7 +78,7 @@ TAVILY_API_KEY=tvly-...
 ```bash
 npm install
 # Installs dependencies including:
-# @supabase/supabase-js openai @tavily/core imap-simple mailcomposer jspdf
+# @supabase/supabase-js @tavily/core @google/genai imap-simple mailcomposer jspdf
 
 ```
 
@@ -94,7 +96,28 @@ Open [http://localhost:3000](https://www.google.com/search?q=http://localhost:30
 ## 🗄️ Database & Storage Setup (Supabase)
 
 1. **Storage:** Create a new public bucket named `files`.
-2. **Database:** Run the SQL schema (located in `/supabase/schema.sql` if applicable) to create the `leads` and `notes` tables.
+2. **Database:** Run the migrations in `supabase/migrations/` to keep the `leads` table aligned with the app.
+
+### Leads table notes
+
+The app inserts leads without duplicating existing records:
+- Primary match is by email (case-insensitive).
+- Fallback match is by name + company.
+
+Current expected columns include:
+`name`, `role`, `company`, `email`, `linkedin_url`, `relevance_score`, `notes`, `phone`, `summary`, `status`.
+
+### Apply/Verify DB Migrations
+
+These commands load `.env.local` automatically (requires `SUPABASE_URL`):
+
+```bash
+npm run db:apply -- supabase/migrations/20250112_add_leads_email.sql
+npm run db:apply -- supabase/migrations/20250112_add_leads_phone.sql
+npm run db:apply -- supabase/migrations/20250112_add_leads_summary.sql
+
+npm run db:verify -- leads email phone summary
+```
 
 ---
 

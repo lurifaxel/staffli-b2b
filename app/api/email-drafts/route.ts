@@ -44,6 +44,15 @@ export async function POST(request: Request) {
     );
   }
 
+  const missingImap = ["IMAP_USER", "IMAP_PASSWORD", "IMAP_HOST", "IMAP_PORT"]
+    .filter((key) => !process.env[key]);
+  if (missingImap.length) {
+    return NextResponse.json(
+      { error: `Missing IMAP configuration: ${missingImap.join(", ")}.` },
+      { status: 500 }
+    );
+  }
+
   try {
     await appendDraftToImap({
       name: lead.name,

@@ -7,7 +7,8 @@ type DraftRecipient = {
   email: string;
 };
 
-const DRAFTS_MAILBOX = "Drafts";
+const DRAFTS_MAILBOX =
+  process.env.IMAP_DRAFTS_MAILBOX || "INBOX.Drafts";
 
 const getImapConfig = () => {
   const user = process.env.IMAP_USER;

@@ -16,8 +16,8 @@ Welcome! This repo is a Next.js 16 App Router app for internal B2B sales automat
 - Always verify that changes work.
 - Keep edits minimal and aligned with existing patterns in `app/`.
 - If you add new env vars, update `README.md`.
-- In general, keep documentation up to date, e.g. everything in `README.md` (e.g. features etc.), docstrings for code etc.
-- Add brief comments in code only where logic is non-obvious.
+- Keep documentation up to date, e.g. everything in `README.md` (e.g. features etc.), docstrings for functions etc.
+- Add brief comments in-line in code only where logic is non-obvious.
 - Prefer TypeScript types at module boundaries.
 
 ## Docs

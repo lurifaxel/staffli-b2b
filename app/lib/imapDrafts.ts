@@ -34,21 +34,33 @@ const getImapConfig = () => {
 
 const getFirstName = (name: string | null) => {
   if (!name) {
-    return "there";
+    return "där";
   }
   const trimmed = name.trim();
   if (!trimmed) {
-    return "there";
+    return "där";
   }
   return trimmed.split(" ")[0];
 };
 
 export const buildDraftTemplate = (recipient: DraftRecipient) => {
   const firstName = getFirstName(recipient.name);
-  const clubName = recipient.company?.trim() || "your club";
+  const clubName = recipient.company?.trim() || "er klubb";
 
-  const subject = `Coloring book idea for ${clubName}`;
-  const text = `Hi ${firstName},\n\nI hope you are doing well! We work with clubs to create custom coloring books that young fans can use at matches, camps, and community events. The books are tailored to the club's colors, mascots, and fun facts, so kids can engage with the club while they color.\n\nWould you be open to a quick chat about putting together a coloring book for ${clubName}? If it's interesting, we can share a few sample spreads and ideas.\n\nBest,\nStaffli`;
+  const subject = `En unik ${clubName}-målarbok för de yngre supportrarna?`;
+  const text = `Hej ${firstName}!
+
+Jag har en idé som jag tror skulle passa perfekt för ${clubName}s yngre supportrar: en skräddarsydd, designad målarbok med klubbens motiv.
+
+Vi på staffli.se gör specialdesignade målarböcker som ofta ges bort som present och blir ett skärmfritt sätt att bygga klubbkärlek redan från tidig ålder. Böckerna tas med på resor, utflykter och till och med på matchdagar - och blir på så sätt även extra marknadsföring för klubben.
+
+Ska jag skicka över  mer info om produkt och prissättning? Eller känns idén helt fel av någon anledning?
+
+Ses gärna för en lunch, kaffe eller digitalt möte!
+
+Varma hälsningar,
+Axel Norell
+Staffli`;
 
   return { subject, text };
 };

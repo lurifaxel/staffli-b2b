@@ -8,7 +8,9 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 
 * **Direct IMAP Injection:** Connects to One.com (`imap.one.com`) to append emails directly to the `Drafts` folder.
 * **Templates & Free-text:** Supports structured templates or standard free-text entry, including a default outreach template that inserts the recipient name.
-* **No Auto-Send:** intentionally creates drafts for manual review before sending.
+* **Draft + Send:** Create drafts for review or append a finalized message to the IMAP `Sent` mailbox.
+* **Rich Formatting:** HTML templates support bold text and links (with plain-text fallback).
+* **Sent Mail Tracking:** Scans the configured IMAP `Sent` mailbox to show outreach history per lead.
 
 ### 2. 🕵️‍♂️ AI Deep Research Agent
 
@@ -66,12 +68,19 @@ IMAP_PASSWORD=your_email_password
 IMAP_HOST=imap.one.com
 IMAP_PORT=993
 IMAP_DRAFTS_MAILBOX=INBOX.Drafts
+IMAP_SENT_MAILBOX=INBOX.Sent
+
+# OPTIONAL: MOCK MODE (Local preview without Supabase/IMAP)
+MOCK_MODE=true
+NEXT_PUBLIC_MOCK_MODE=true
 
 # AI SERVICES
 GEMINI_API_KEY=...
 TAVILY_API_KEY=tvly-...
 
 ```
+
+When mock mode is enabled, the app reads sample leads from `leads.csv`, stores CSV imports in-memory, and simulates draft/send actions without calling Supabase or IMAP.
 
 ### 2. Installation
 

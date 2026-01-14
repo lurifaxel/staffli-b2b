@@ -1,0 +1,652 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+
+type Lead = {
+  id?: number;
+  created_at?: string;
+  name: string;
+  role: string;
+  company: string;
+  email?: string;
+  linkedin_url?: string;
+  relevance_score?: number | null;
+  status?: string;
+  notes?: string;
+  phone?: string;
+  summary?: string;
+  sentEmails: string[];
+};
+
+type LeadsResponse = {
+  leads: Lead[];
+  sentEmailError?: string | null;
+};
+
+type TemplateResponse = {
+  subject: string;
+  text: string;
+  html: string;
+};
+
+type SortKey =
+  | "name"
+  | "role"
+  | "company"
+  | "email"
+  | "phone"
+  | "status"
+  | "relevance_score"
+  | "created_at"
+  | "summary"
+  | "sentEmails";
+
+type SortConfig = {
+  key: SortKey;
+  direction: "asc" | "desc";
+};
+
+const formatDateTime = (value?: string) => {
+  if (!value) {
+    return "—";
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return "—";
+  }
+  return new Intl.DateTimeFormat("sv-SE", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(parsed);
+};
+
+const getLatestSentAt = (lead: Lead) =>
+  lead.sentEmails.length ? lead.sentEmails[lead.sentEmails.length - 1] : null;
+
+const sortValue = (lead: Lead, key: SortKey) => {
+  switch (key) {
+    case "created_at":
+      return lead.created_at ? new Date(lead.created_at).getTime() : 0;
+    case "relevance_score":
+      return lead.relevance_score ?? -1;
+    case "sentEmails": {
+      const latest = getLatestSentAt(lead);
+      return latest ? new Date(latest).getTime() : 0;
+    }
+    case "summary":
+      return lead.summary?.toLowerCase() ?? "";
+    default:
+      return (lead[key] ?? "").toString().toLowerCase();
+  }
+};
+
+export default function LeadsPage() {
+  const mockModeEnabled = process.env.NEXT_PUBLIC_MOCK_MODE === "true";
+  const [existingLeads, setExistingLeads] = useState<Lead[]>([]);
+  const [loadingExisting, setLoadingExisting] = useState(false);
+  const [existingError, setExistingError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [sentEmailError, setSentEmailError] = useState<string | null>(null);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerLead, setComposerLead] = useState<Lead | null>(null);
+  const [composerStatus, setComposerStatus] = useState<string | null>(null);
+  const [composerLoading, setComposerLoading] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailBody, setEmailBody] = useState("");
+  const [emailHtml, setEmailHtml] = useState("");
+  const [emailFormat, setEmailFormat] = useState<"text" | "html">("text");
+  const [sortConfig, setSortConfig] = useState<SortConfig>({
+    key: "created_at",
+    direction: "desc",
+  });
+
+  const loadExistingLeads = async () => {
+    setLoadingExisting(true);
+    setExistingError(null);
+    setSentEmailError(null);
+    try {
+      const res = await fetch("/api/leads");
+      const payload = (await res.json()) as LeadsResponse;
+      if (!res.ok) {
+        throw new Error(
+          (payload as { error?: string })?.error || "Failed to load leads."
+        );
+      }
+      setExistingLeads(payload?.leads || []);
+      setSentEmailError(payload?.sentEmailError ?? null);
+    } catch (err) {
+      setExistingError(err instanceof Error ? err.message : "Load failed.");
+    } finally {
+      setLoadingExisting(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadExistingLeads();
+  }, []);
+
+  const handleCsvImport = async (file: File | null) => {
+    if (!file) {
+      return;
+    }
+    setImporting(true);
+    setImportStatus(null);
+    try {
+      const csvText = await file.text();
+      const res = await fetch("/api/leads/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ csvText }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.error || "Failed to import leads.");
+      }
+      setImportStatus(
+        `Imported ${payload.inserted} new, updated ${payload.updated}, skipped ${payload.skipped}.`
+      );
+      await loadExistingLeads();
+    } catch (err) {
+      setImportStatus(err instanceof Error ? err.message : "CSV import failed.");
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const openComposer = async (lead: Lead) => {
+    if (!lead.id) {
+      return;
+    }
+    setComposerLead(lead);
+    setComposerOpen(true);
+    setComposerStatus(null);
+    setComposerLoading(true);
+    try {
+      const res = await fetch("/api/email-template", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leadId: lead.id }),
+      });
+      const payload = (await res.json()) as TemplateResponse;
+      if (!res.ok) {
+        throw new Error(
+          (payload as { error?: string })?.error || "Failed to load template."
+        );
+      }
+      setEmailSubject(payload.subject);
+      setEmailBody(payload.text);
+      setEmailHtml(payload.html);
+      setEmailFormat("html");
+    } catch (err) {
+      setComposerStatus(
+        err instanceof Error ? err.message : "Template load failed."
+      );
+    } finally {
+      setComposerLoading(false);
+    }
+  };
+
+  const closeComposer = () => {
+    setComposerOpen(false);
+    setComposerLead(null);
+    setComposerStatus(null);
+  };
+
+  const handleSaveDraft = async () => {
+    if (!composerLead?.id) {
+      return;
+    }
+    setSavingDraft(true);
+    setComposerStatus(null);
+    try {
+      const res = await fetch("/api/email-drafts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadId: composerLead.id,
+          subject: emailSubject,
+          text: emailBody,
+          html: emailFormat === "html" ? emailHtml : undefined,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.error || "Failed to create draft.");
+      }
+      setComposerStatus(`Draft created for ${payload.recipient}.`);
+    } catch (err) {
+      setComposerStatus(err instanceof Error ? err.message : "Draft failed.");
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleSendEmail = async () => {
+    if (!composerLead?.id) {
+      return;
+    }
+    setSendingEmail(true);
+    setComposerStatus(null);
+    try {
+      const res = await fetch("/api/email-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadId: composerLead.id,
+          subject: emailSubject,
+          text: emailBody,
+          html: emailFormat === "html" ? emailHtml : undefined,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.error || "Failed to send email.");
+      }
+      setComposerStatus(`Email sent to ${payload.recipient}.`);
+      await loadExistingLeads();
+    } catch (err) {
+      setComposerStatus(err instanceof Error ? err.message : "Send failed.");
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
+  const sortedLeads = useMemo(() => {
+    const leads = [...existingLeads];
+    leads.sort((a, b) => {
+      const aValue = sortValue(a, sortConfig.key);
+      const bValue = sortValue(b, sortConfig.key);
+      if (typeof aValue === "number" && typeof bValue === "number") {
+        return sortConfig.direction === "asc" ? aValue - bValue : bValue - aValue;
+      }
+      const comparison = aValue.toString().localeCompare(bValue.toString());
+      return sortConfig.direction === "asc" ? comparison : -comparison;
+    });
+    return leads;
+  }, [existingLeads, sortConfig]);
+
+  const handleSort = (key: SortKey) => {
+    setSortConfig((prev) => {
+      if (prev.key === key) {
+        return {
+          key,
+          direction: prev.direction === "asc" ? "desc" : "asc",
+        };
+      }
+      return { key, direction: "asc" };
+    });
+  };
+
+  const getSortLabel = (key: SortKey) => {
+    if (sortConfig.key !== key) {
+      return "";
+    }
+    return sortConfig.direction === "asc" ? "▲" : "▼";
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-12">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold">Leads</h1>
+            <p className="text-xs text-slate-500">Staffli B2B</p>
+          </div>
+          <nav className="flex items-center gap-3 text-sm text-slate-600">
+            <Link className="hover:text-slate-900" href="/">
+              Home
+            </Link>
+            <Link className="font-medium text-slate-900" href="/leads">
+              Leads
+            </Link>
+            <Link className="hover:text-slate-900" href="/research">
+              Research
+            </Link>
+          </nav>
+        </header>
+        {mockModeEnabled ? (
+          <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+            Mock mode enabled — using local CSV sample data and simulated email
+            delivery.
+          </div>
+        ) : null}
+
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">
+                Lead management
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Track outreach and manage your existing leads in one place.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadExistingLeads}
+              className="text-xs text-slate-500 hover:text-slate-700"
+            >
+              Refresh
+            </button>
+          </div>
+          <div className="mt-4 rounded border border-dashed border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+            <div className="font-semibold text-slate-700">
+              Import leads from CSV
+            </div>
+            <p className="mt-1">
+              CSV headers supported: name, email, role, company, location, phone,
+              summary, notes, linkedin_url.
+            </p>
+            <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700">
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={(event) =>
+                  void handleCsvImport(event.target.files?.[0] ?? null)
+                }
+                disabled={importing}
+              />
+              {importing ? "Importing..." : "Choose CSV"}
+            </label>
+            {importStatus ? (
+              <p className="mt-2 text-xs text-slate-500">{importStatus}</p>
+            ) : null}
+          </div>
+          {loadingExisting ? (
+            <p className="mt-3 text-sm text-slate-500">Loading...</p>
+          ) : null}
+          {existingError ? (
+            <p className="mt-3 text-sm text-red-600">{existingError}</p>
+          ) : null}
+          {sentEmailError ? (
+            <p className="mt-3 text-sm text-amber-600">
+              Sent email lookup failed: {sentEmailError}
+            </p>
+          ) : null}
+          {!loadingExisting && !existingLeads.length ? (
+            <p className="mt-3 text-sm text-slate-500">No leads yet.</p>
+          ) : null}
+        </section>
+
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <div className="overflow-x-auto">
+            <table className="min-w-full border-collapse text-left text-sm">
+              <thead className="text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("name")}
+                    >
+                      Name {getSortLabel("name")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("role")}
+                    >
+                      Role {getSortLabel("role")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("company")}
+                    >
+                      Company {getSortLabel("company")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("email")}
+                    >
+                      Email {getSortLabel("email")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("phone")}
+                    >
+                      Phone {getSortLabel("phone")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("status")}
+                    >
+                      Status {getSortLabel("status")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("relevance_score")}
+                    >
+                      Score {getSortLabel("relevance_score")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("created_at")}
+                    >
+                      Added {getSortLabel("created_at")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("sentEmails")}
+                    >
+                      Sent emails {getSortLabel("sentEmails")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("summary")}
+                    >
+                      Summary {getSortLabel("summary")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedLeads.map((lead) => {
+                  const latestSentAt = getLatestSentAt(lead);
+                  return (
+                    <tr key={lead.id ?? `${lead.company}-${lead.email}`}>
+                      <td className="border-b border-slate-100 py-3 pr-4">
+                        <div className="font-medium">
+                          {lead.name || "Unknown"}
+                        </div>
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {lead.role || "Role TBD"}
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {lead.company || "Company TBD"}
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {lead.email || "Email TBD"}
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {lead.phone || "Phone TBD"}
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {lead.status || "new"}
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {lead.relevance_score ?? "—"}
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {formatDateTime(lead.created_at)}
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {lead.sentEmails.length ? (
+                          <div className="space-y-1">
+                            <div>{formatDateTime(latestSentAt ?? undefined)}</div>
+                            <div className="text-[11px] text-slate-400">
+                              {lead.sentEmails.length} total
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Not sent</span>
+                        )}
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {lead.summary || "—"}
+                      </td>
+                      <td className="border-b border-slate-100 py-3">
+                        <button
+                          type="button"
+                          onClick={() => void openComposer(lead)}
+                          disabled={!lead.email}
+                          className="rounded border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 disabled:opacity-50"
+                        >
+                          Preview & edit
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        {composerOpen ? (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 py-8">
+            <div className="w-full max-w-3xl rounded-lg bg-white p-6 shadow-xl">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-semibold">Email draft</h2>
+                  <p className="text-xs text-slate-500">
+                    {composerLead?.name || "Unknown"} •{" "}
+                    {composerLead?.company || "Company TBD"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeComposer}
+                  className="text-sm text-slate-500 hover:text-slate-700"
+                >
+                  Close
+                </button>
+              </div>
+              {composerLoading ? (
+                <p className="mt-4 text-sm text-slate-500">
+                  Loading email template...
+                </p>
+              ) : (
+                <div className="mt-4 grid gap-4">
+                  <label className="grid gap-1 text-sm text-slate-700">
+                    Subject
+                    <input
+                      value={emailSubject}
+                      onChange={(event) => setEmailSubject(event.target.value)}
+                      className="rounded border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-sm text-slate-700">
+                    Format
+                    <select
+                      value={emailFormat}
+                      onChange={(event) =>
+                        setEmailFormat(event.target.value as "text" | "html")
+                      }
+                      className="rounded border border-slate-300 px-3 py-2 text-sm"
+                    >
+                      <option value="text">Plain text</option>
+                      <option value="html">HTML</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-sm text-slate-700">
+                    Message
+                    {emailFormat === "html" ? (
+                      <textarea
+                        value={emailHtml}
+                        onChange={(event) => setEmailHtml(event.target.value)}
+                        className="min-h-[220px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+                      />
+                    ) : (
+                      <textarea
+                        value={emailBody}
+                        onChange={(event) => setEmailBody(event.target.value)}
+                        className="min-h-[220px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+                      />
+                    )}
+                  </label>
+                  {emailFormat === "html" ? (
+                    <div className="rounded border border-slate-200 bg-slate-50 p-3 text-sm">
+                      <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
+                        HTML preview
+                      </div>
+                      <div
+                        className="prose prose-sm mt-2 max-w-none text-slate-700"
+                        dangerouslySetInnerHTML={{ __html: emailHtml }}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              )}
+              {composerStatus ? (
+                <p className="mt-4 text-sm text-slate-600">{composerStatus}</p>
+              ) : null}
+              <p className="mt-2 text-xs text-slate-400">
+                Sending appends the message to the configured IMAP Sent mailbox.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleSaveDraft}
+                  disabled={
+                    composerLoading ||
+                    savingDraft ||
+                    !emailSubject ||
+                    (emailFormat === "html" ? !emailHtml : !emailBody)
+                  }
+                  className="rounded border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 disabled:opacity-50"
+                >
+                  {savingDraft ? "Saving draft..." : "Save draft"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSendEmail}
+                  disabled={
+                    composerLoading ||
+                    sendingEmail ||
+                    !emailSubject ||
+                    (emailFormat === "html" ? !emailHtml : !emailBody)
+                  }
+                  className="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                >
+                  {sendingEmail ? "Sending..." : "Send email"}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </main>
+    </div>
+  );
+}

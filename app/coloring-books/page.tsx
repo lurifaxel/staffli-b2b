@@ -1,0 +1,769 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { jsPDF } from "jspdf";
+
+type Lead = {
+  id?: number;
+  name: string;
+  company: string;
+};
+
+type LeadsResponse = {
+  leads: Lead[];
+};
+
+type PromptResponse = {
+  prompts: string[];
+};
+
+type ImageVersion = {
+  id: string;
+  url: string;
+  storagePath: string;
+  createdAt: string;
+  prompt: string;
+  model: string;
+};
+
+type BookImage = {
+  id: string;
+  prompt: string;
+  versions: ImageVersion[];
+  activeVersionId?: string;
+};
+
+const PROMPT_COUNT = 24;
+
+const arrayBufferToBase64 = (buffer: ArrayBuffer) => {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.slice(i, i + chunkSize));
+  }
+  return btoa(binary);
+};
+
+const blobToDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Failed to read image."));
+    reader.readAsDataURL(blob);
+  });
+
+const svgToPngDataUrl = (svgText: string, size = 1024) =>
+  new Promise<string>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const context = canvas.getContext("2d");
+      if (!context) {
+        reject(new Error("Canvas is not available."));
+        return;
+      }
+      context.drawImage(image, 0, 0, size, size);
+      resolve(canvas.toDataURL("image/png"));
+    };
+    image.onerror = () => reject(new Error("Failed to render SVG."));
+    const encoded = btoa(unescape(encodeURIComponent(svgText)));
+    image.src = `data:image/svg+xml;base64,${encoded}`;
+  });
+
+export default function ColoringBooksPage() {
+  const searchParams = useSearchParams();
+  const mockModeEnabled = process.env.NEXT_PUBLIC_MOCK_MODE === "true";
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [loadingLeads, setLoadingLeads] = useState(false);
+  const [leadError, setLeadError] = useState<string | null>(null);
+  const [organization, setOrganization] = useState("");
+  const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
+  const [seedPrompt, setSeedPrompt] = useState("");
+  const [images, setImages] = useState<BookImage[]>([]);
+  const [promptStatus, setPromptStatus] = useState<string | null>(null);
+  const [imageStatus, setImageStatus] = useState<string | null>(null);
+  const [pdfStatus, setPdfStatus] = useState<string | null>(null);
+  const [generatingPrompts, setGeneratingPrompts] = useState(false);
+  const [generatingImages, setGeneratingImages] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [supabasePdfUrl, setSupabasePdfUrl] = useState<string | null>(null);
+  const [bookId] = useState(() =>
+    globalThis.crypto?.randomUUID?.() || `book-${Date.now()}`
+  );
+
+  useEffect(() => {
+    const loadLeads = async () => {
+      setLoadingLeads(true);
+      setLeadError(null);
+      try {
+        const res = await fetch("/api/leads");
+        const payload = (await res.json()) as LeadsResponse;
+        if (!res.ok) {
+          throw new Error(
+            (payload as { error?: string })?.error || "Failed to load leads."
+          );
+        }
+        setLeads(payload.leads || []);
+      } catch (err) {
+        setLeadError(err instanceof Error ? err.message : "Failed to load.");
+      } finally {
+        setLoadingLeads(false);
+      }
+    };
+    void loadLeads();
+  }, []);
+
+  useEffect(() => {
+    const leadIdParam = searchParams.get("leadId");
+    const companyParam = searchParams.get("company");
+    if (leadIdParam && !Number.isNaN(Number(leadIdParam))) {
+      setSelectedLeadId(Number(leadIdParam));
+    }
+    if (companyParam) {
+      setOrganization(companyParam);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!selectedLeadId || !leads.length) {
+      return;
+    }
+    const lead = leads.find((item) => item.id === selectedLeadId);
+    if (lead?.company) {
+      setOrganization(lead.company);
+    }
+  }, [leads, selectedLeadId]);
+
+  const companyOptions = useMemo(() => {
+    const normalized = leads
+      .map((lead) => ({
+        id: lead.id,
+        company: lead.company?.trim() || "",
+      }))
+      .filter((lead) => lead.company);
+
+    const uniqueMap = new Map<string, { id?: number; company: string }>();
+    normalized.forEach((lead) => {
+      if (!uniqueMap.has(lead.company)) {
+        uniqueMap.set(lead.company, { id: lead.id, company: lead.company });
+      }
+    });
+
+    return Array.from(uniqueMap.values());
+  }, [leads]);
+
+  const handleGeneratePrompts = async () => {
+    if (!organization.trim()) {
+      setPromptStatus("Select or type an organization first.");
+      return;
+    }
+    if (!seedPrompt.trim()) {
+      setPromptStatus("Add a seed instruction to generate prompts.");
+      return;
+    }
+    setGeneratingPrompts(true);
+    setPromptStatus(null);
+    setImages([]);
+    setSelectedImageId(null);
+    try {
+      const res = await fetch("/api/coloring-books/prompts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          seedPrompt,
+          organization,
+        }),
+      });
+      const payload = (await res.json()) as PromptResponse;
+      if (!res.ok) {
+        throw new Error(
+          (payload as { error?: string })?.error ||
+            "Failed to generate prompts."
+        );
+      }
+      const nextPrompts = (payload.prompts || []).slice(0, PROMPT_COUNT);
+      const nextImages = nextPrompts.map((prompt) => ({
+        id: globalThis.crypto?.randomUUID?.() || `img-${Date.now()}`,
+        prompt,
+        versions: [],
+      }));
+      setImages(nextImages);
+      setSelectedImageId(nextImages[0]?.id ?? null);
+      setPromptStatus("Prompts ready. You can reorder before generating.");
+    } catch (err) {
+      setPromptStatus(
+        err instanceof Error ? err.message : "Prompt generation failed."
+      );
+    } finally {
+      setGeneratingPrompts(false);
+    }
+  };
+
+  const updateImageVersion = (index: number, version: ImageVersion) => {
+    setImages((prev) =>
+      prev.map((item, idx) =>
+        idx === index
+          ? {
+              ...item,
+              versions: [...item.versions, version],
+              activeVersionId: version.id,
+            }
+          : item
+      )
+    );
+  };
+
+  const generateImageForIndex = async (index: number) => {
+    const item = images[index];
+    if (!item) {
+      return;
+    }
+    const response = await fetch("/api/coloring-books/images", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bookId,
+        prompt: item.prompt,
+        organization,
+        index,
+      }),
+    });
+    const payload = (await response.json()) as {
+      imageUrl?: string;
+      storagePath?: string;
+      createdAt?: string;
+      prompt?: string;
+      model?: string;
+      error?: string;
+    };
+    if (!response.ok || !payload.imageUrl || !payload.storagePath) {
+      throw new Error(payload?.error || "Failed to generate image.");
+    }
+    updateImageVersion(index, {
+      id: globalThis.crypto?.randomUUID?.() || `ver-${Date.now()}`,
+      url: payload.imageUrl,
+      storagePath: payload.storagePath,
+      createdAt: payload.createdAt || new Date().toISOString(),
+      prompt: payload.prompt || item.prompt,
+      model: payload.model || "nano-banana",
+    });
+  };
+
+  const handleGenerateAllImages = async () => {
+    if (images.length !== PROMPT_COUNT) {
+      setImageStatus("Generate prompts first so you have 24 pages.");
+      return;
+    }
+    setGeneratingImages(true);
+    setImageStatus(null);
+    try {
+      for (let index = 0; index < images.length; index += 1) {
+        setImageStatus(`Generating image ${index + 1} of ${images.length}...`);
+        // eslint-disable-next-line no-await-in-loop
+        await generateImageForIndex(index);
+      }
+      setImageStatus("All 24 images generated and stored in Supabase.");
+    } catch (err) {
+      setImageStatus(
+        err instanceof Error ? err.message : "Image generation failed."
+      );
+    } finally {
+      setGeneratingImages(false);
+    }
+  };
+
+  const handlePromptChange = (index: number, value: string) => {
+    setImages((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, prompt: value } : item))
+    );
+  };
+
+  const handleRegenerate = async (index: number) => {
+    setImageStatus(null);
+    try {
+      await generateImageForIndex(index);
+      setImageStatus(`Generated new version for page ${index + 1}.`);
+    } catch (err) {
+      setImageStatus(
+        err instanceof Error ? err.message : "Image generation failed."
+      );
+    }
+  };
+
+  const handleDragStart = (index: number) => {
+    setDragIndex(index);
+  };
+
+  const handleDrop = (index: number) => {
+    if (dragIndex === null || dragIndex === index) {
+      setDragIndex(null);
+      return;
+    }
+    setImages((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(dragIndex, 1);
+      next.splice(index, 0, moved);
+      return next;
+    });
+    setDragIndex(null);
+  };
+
+  const selectedIndex = useMemo(() => {
+    if (!selectedImageId) {
+      return 0;
+    }
+    const index = images.findIndex((item) => item.id === selectedImageId);
+    return index >= 0 ? index : 0;
+  }, [images, selectedImageId]);
+
+  const handleExportPdf = async () => {
+    setPdfStatus(null);
+    setSupabasePdfUrl(null);
+    setDownloadUrl(null);
+    const pages = images.map((item) =>
+      item.versions.find((version) => version.id === item.activeVersionId)
+    );
+    if (pages.some((page) => !page)) {
+      setPdfStatus("Generate all images and select a version for each page.");
+      return;
+    }
+
+    setExportingPdf(true);
+    try {
+      const size = 1024;
+      const doc = new jsPDF({
+        orientation: "portrait",
+        unit: "px",
+        format: [size, size],
+      });
+
+      for (let index = 0; index < pages.length; index += 1) {
+        const page = pages[index];
+        if (!page) {
+          continue;
+        }
+        const imageRes = await fetch(page.url);
+        const imageBlob = await imageRes.blob();
+        const dataUrl =
+          imageBlob.type === "image/svg+xml"
+            ? await svgToPngDataUrl(await imageBlob.text())
+            : await blobToDataUrl(imageBlob);
+        if (index > 0) {
+          doc.addPage([size, size], "portrait");
+        }
+        doc.addImage(dataUrl, "PNG", 0, 0, size, size);
+      }
+
+      const pdfBlob = doc.output("blob");
+      const arrayBuffer = await pdfBlob.arrayBuffer();
+      const base64 = arrayBufferToBase64(arrayBuffer);
+
+      const res = await fetch("/api/coloring-books/pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookId,
+          pdfBase64: base64,
+        }),
+      });
+      const payload = (await res.json()) as {
+        publicUrl?: string;
+        storagePath?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(payload?.error || "Failed to store PDF.");
+      }
+
+      const objectUrl = URL.createObjectURL(pdfBlob);
+      setDownloadUrl(objectUrl);
+      setSupabasePdfUrl(payload.publicUrl || null);
+      setPdfStatus("PDF created and stored in Supabase.");
+    } catch (err) {
+      setPdfStatus(err instanceof Error ? err.message : "PDF export failed.");
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-12">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold">Coloring books</h1>
+            <p className="text-xs text-slate-500">
+              Generate 24-page square coloring books with nano banana.
+            </p>
+          </div>
+          <nav className="flex items-center gap-3 text-sm text-slate-600">
+            <Link className="hover:text-slate-900" href="/">
+              Home
+            </Link>
+            <Link className="hover:text-slate-900" href="/leads">
+              Leads
+            </Link>
+            <Link className="hover:text-slate-900" href="/research">
+              Research
+            </Link>
+            <Link className="font-medium text-slate-900" href="/coloring-books">
+              Coloring books
+            </Link>
+          </nav>
+        </header>
+        {mockModeEnabled ? (
+          <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+            Mock mode enabled — using simulated image generation.
+          </div>
+        ) : null}
+
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-700">
+                  Organization
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Type a company name and pick from the leads autocomplete.
+                </p>
+              </div>
+              <label className="grid gap-1 text-sm text-slate-700">
+                Organization name
+                <input
+                  value={organization}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setOrganization(value);
+                    const match = companyOptions.find(
+                      (item) =>
+                        item.company.toLowerCase() === value.trim().toLowerCase()
+                    );
+                    setSelectedLeadId(match?.id ?? null);
+                  }}
+                  placeholder="e.g. FC Stockholm"
+                  list="lead-organizations"
+                  className="rounded border border-slate-300 px-3 py-2 text-sm"
+                />
+                <datalist id="lead-organizations">
+                  {companyOptions.map((item) => (
+                    <option key={item.company} value={item.company} />
+                  ))}
+                </datalist>
+              </label>
+              {loadingLeads ? (
+                <p className="text-xs text-slate-500">Loading leads...</p>
+              ) : null}
+              {leadError ? (
+                <p className="text-xs text-red-600">{leadError}</p>
+              ) : null}
+              {selectedLeadId ? (
+                <p className="text-xs text-slate-500">
+                  Linked to lead #{selectedLeadId}.
+                </p>
+              ) : null}
+            </div>
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-700">
+                  Seed prompt
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Provide a starter instruction and we will auto-generate 24
+                  prompts.
+                </p>
+              </div>
+              <textarea
+                value={seedPrompt}
+                onChange={(event) => setSeedPrompt(event.target.value)}
+                placeholder="Example: Friendly animals playing football in a cozy town"
+                className="min-h-[140px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+              />
+              <button
+                type="button"
+                onClick={() => void handleGeneratePrompts()}
+                disabled={generatingPrompts}
+                className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-60"
+              >
+                {generatingPrompts ? "Generating prompts..." : "Generate 24 prompts"}
+              </button>
+              {promptStatus ? (
+                <p className="text-xs text-slate-500">{promptStatus}</p>
+              ) : null}
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-700">
+                Image generation
+              </h2>
+              <p className="text-xs text-slate-500">
+                Generate square images with nano banana. Drag cards to reorder.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleGenerateAllImages()}
+              disabled={generatingImages || images.length !== PROMPT_COUNT}
+              className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 disabled:opacity-50"
+            >
+              {generatingImages ? "Generating images..." : "Generate 24 images"}
+            </button>
+          </div>
+          {imageStatus ? (
+            <p className="mt-2 text-xs text-slate-500">{imageStatus}</p>
+          ) : null}
+          <div className="mt-4 grid gap-4 lg:grid-cols-[240px_1fr]">
+            <div className="max-h-[640px] space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>Preview</span>
+                <span>{images.length} pages</span>
+              </div>
+              {images.length ? (
+                <div className="space-y-2">
+                  {images.map((item, index) => {
+                    const activeVersion = item.versions.find(
+                      (version) => version.id === item.activeVersionId
+                    );
+                    const isSelected = item.id === selectedImageId;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        draggable
+                        onDragStart={() => handleDragStart(index)}
+                        onDragOver={(event) => event.preventDefault()}
+                        onDrop={() => handleDrop(index)}
+                        onClick={() => setSelectedImageId(item.id)}
+                        className={`flex w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition ${
+                          isSelected
+                            ? "border-slate-400 bg-white"
+                            : "border-transparent bg-white/70 hover:border-slate-200"
+                        }`}
+                      >
+                        <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white">
+                          {activeVersion ? (
+                            <img
+                              src={activeVersion.url}
+                              alt={`Preview ${index + 1}`}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <span className="text-[10px] text-slate-400">
+                              Empty
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex-1">
+                          <div className="font-medium text-slate-700">
+                            Page {index + 1}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {item.versions.length
+                              ? `${item.versions.length} attempts`
+                              : "No attempts yet"}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">
+                  Generate prompts to preview pages.
+                </p>
+              )}
+            </div>
+            <div>
+              {images[selectedIndex] ? (
+                (() => {
+                  const item = images[selectedIndex];
+                  const activeVersionIndex = item.versions.findIndex(
+                    (version) => version.id === item.activeVersionId
+                  );
+                  const activeVersion =
+                    activeVersionIndex >= 0
+                      ? item.versions[activeVersionIndex]
+                      : undefined;
+                  return (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 shadow-sm">
+                      <div className="flex items-center justify-between text-xs text-slate-500">
+                        <span>Page {selectedIndex + 1}</span>
+                        <span className="text-[11px]">
+                          Select a preview to edit
+                        </span>
+                      </div>
+                      <div className="mt-3 aspect-square w-full overflow-hidden rounded border border-slate-200 bg-white">
+                        {activeVersion ? (
+                          <img
+                            src={activeVersion.url}
+                            alt={`Coloring page ${selectedIndex + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
+                            No image yet
+                          </div>
+                        )}
+                      </div>
+                      <label className="mt-3 grid gap-1 text-xs text-slate-600">
+                        Prompt
+                        <textarea
+                          value={item.prompt}
+                          onChange={(event) =>
+                            handlePromptChange(selectedIndex, event.target.value)
+                          }
+                          className="min-h-[80px] rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                        />
+                      </label>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleRegenerate(selectedIndex)}
+                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+                        >
+                          Regenerate
+                        </button>
+                      </div>
+                      {item.versions.length ? (
+                        <div className="mt-2 text-[11px] text-slate-400">
+                          {item.versions.length} attempts stored in Supabase.
+                          {activeVersion ? (
+                            <div>
+                              Viewing attempt {activeVersionIndex + 1} created{" "}
+                              {new Date(
+                                activeVersion.createdAt
+                              ).toLocaleString()}
+                              .
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {item.versions.length ? (
+                        <div className="mt-3">
+                          <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                            Attempts preview
+                          </div>
+                          <div className="mt-2 flex gap-2 overflow-x-auto pb-2">
+                            {item.versions.map((version, versionIndex) => {
+                              const isActive = version.id === item.activeVersionId;
+                              return (
+                                <button
+                                  key={version.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setImages((prev) =>
+                                      prev.map((entry, idx) =>
+                                        idx === selectedIndex
+                                          ? {
+                                              ...entry,
+                                              activeVersionId: version.id,
+                                            }
+                                          : entry
+                                      )
+                                    );
+                                  }}
+                                  className={`relative flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition ${
+                                    isActive
+                                      ? "border-slate-500 ring-2 ring-slate-300"
+                                      : "border-slate-200 hover:border-slate-300"
+                                  }`}
+                                >
+                                  <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-50">
+                                    <img
+                                      src={version.url}
+                                      alt={`Attempt ${versionIndex + 1}`}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  </div>
+                                  <label className="flex items-center gap-1 text-[10px] text-slate-500">
+                                    <input
+                                      type="checkbox"
+                                      checked={isActive}
+                                      disabled={item.versions.length === 1}
+                                      readOnly
+                                      className="h-3 w-3"
+                                    />
+                                    Use in book
+                                  </label>
+                                  <div className="text-[9px] text-slate-400">
+                                    Attempt {versionIndex + 1}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="flex min-h-[320px] items-center justify-center rounded-lg border border-dashed border-slate-200 bg-white text-sm text-slate-400">
+                  Generate prompts to start editing pages.
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-700">
+                Export PDF
+              </h2>
+              <p className="text-xs text-slate-500">
+                Consolidate the current order into a square PDF and store it in
+                Supabase.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleExportPdf()}
+              disabled={exportingPdf}
+              className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-xs text-white disabled:opacity-60"
+            >
+              {exportingPdf ? "Creating PDF..." : "Create PDF"}
+            </button>
+          </div>
+          {pdfStatus ? (
+            <p className="mt-2 text-xs text-slate-500">{pdfStatus}</p>
+          ) : null}
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+            {downloadUrl ? (
+              <a
+                href={downloadUrl}
+                download={`coloring-book-${bookId}.pdf`}
+                className="rounded border border-slate-300 bg-white px-3 py-2 text-slate-700"
+              >
+                Download PDF
+              </a>
+            ) : null}
+            {supabasePdfUrl ? (
+              <a
+                href={supabasePdfUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-slate-600 underline"
+              >
+                Open Supabase PDF
+              </a>
+            ) : null}
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

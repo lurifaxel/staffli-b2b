@@ -7,6 +7,15 @@ type DraftRecipient = {
   email: string;
 };
 
+// Established by running IMAP.js
+// --- YOUR FOLDERS ---
+// 📂 INBOX
+//    └─ INBOX.Trash
+//    └─ INBOX.Sent
+//    └─ INBOX.Drafts
+//    └─ INBOX.archive
+//    └─ INBOX.Spam
+
 const DRAFTS_MAILBOX =
   process.env.IMAP_DRAFTS_MAILBOX || "INBOX.Drafts";
 const SENT_MAILBOX = process.env.IMAP_SENT_MAILBOX || "INBOX.Sent";
@@ -52,9 +61,9 @@ export const buildDraftTemplate = (recipient: DraftRecipient) => {
   const imageToken = "{{LEAD_IMAGE}}";
   const text = `Hej ${firstName}!
 
-Jag har en idé som jag tror skulle passa perfekt för ${clubName}s yngre supportrar: en skräddarsydd, designad målarbok med klubbens motiv.
+Jag har en idé som jag tror skulle passa perfekt för ${clubName}s yngre supportrar: en **skräddarsydd, designad målarbok** med klubbens motiv.
 
-Vi på staffli.se gör specialdesignade målarböcker som ofta ges bort som present och blir ett skärmfritt sätt att bygga klubbkärlek redan från tidig ålder. Böckerna tas med på resor, utflykter och till och med på matchdagar - och blir på så sätt även extra marknadsföring för klubben.
+Vi på staffli.se gör specialdesignade målarböcker som ofta ges bort som present och blir ett **skärmfritt sätt att bygga klubbkärlek redan från tidig ålder**. Böckerna tas med på resor, utflykter och till och med på matchdagar - och blir på så sätt även **extra marknadsföring för klubben**.
 
 Ska jag skicka över  mer info om produkt och prissättning? Eller känns idén helt fel av någon anledning?
 
@@ -69,12 +78,19 @@ Axel Norell
 Staffli`;
 
   const html = `<p>Hej ${firstName}!</p>
-<p>Jag har en idé som jag tror skulle passa perfekt för <strong>${clubName}</strong>s yngre supportrar: en skräddarsydd, designad målarbok med klubbens motiv.</p>
-<p>Vi på <a href="https://staffli.se">staffli.se</a> gör specialdesignade målarböcker som ofta ges bort som present och blir ett skärmfritt sätt att bygga klubbkärlek redan från tidig ålder. Böckerna tas med på resor, utflykter och till och med på matchdagar - och blir på så sätt även extra marknadsföring för klubben.</p>
+<br>
+<p>Jag har en idé som jag tror skulle passa perfekt för ${clubName}s yngre supportrar: en <strong>skräddarsydd, designad målarbok</strong> med klubbens motiv.</p>
+<br>
+<p>Vi på <a href="https://staffli.se">staffli.se</a> gör specialdesignade målarböcker som ofta ges bort som present och blir ett <strong>skärmfritt sätt att bygga klubbkärlek redan från tidig ålder</strong>. Böckerna tas med på resor, utflykter och till och med på matchdagar - och blir på så sätt även <strong>extra marknadsföring för klubben</strong>.</p>
+<br>
 <p>Ska jag skicka över mer info om produkt och prissättning? Eller känns idén helt fel av någon anledning?</p>
+<br>
 <p>Så här skulle det kunna se ut:</p>
+<br>
 <p>${imageToken}</p>
+<br>
 <p>Ses gärna för en lunch, kaffe eller digitalt möte!</p>
+<br>
 <p>Varma hälsningar,<br />Axel Norell<br />Staffli</p>`;
 
   return { subject, text, html };
@@ -111,7 +127,7 @@ const appendMessageToImap = async (
       html,
     });
 
-    composer.build((err, builtMessage) => {
+    composer.build((err: Error | null, builtMessage: Buffer) => {
       if (err || !builtMessage) {
         reject(err ?? new Error("Unable to build draft message."));
         return;
@@ -139,16 +155,30 @@ export const appendSentToImap = async (
 ) => appendMessageToImap(recipient, SENT_MAILBOX, content);
 
 const getHeaderDate = (message: Message) => {
-  const headerPart = message.parts.find((part) =>
-    typeof part.which === "string" ? part.which.startsWith("HEADER") : false
-  );
-  const header = headerPart?.body as { date?: string[] } | undefined;
-  const dateValue = header?.date?.[0];
-  if (!dateValue) {
+  try {
+    if (!message || !Array.isArray(message.parts)) {
+      return null;
+    }
+    const headerPart = message.parts.find((part) =>
+      typeof part.which === "string" ? part.which.startsWith("HEADER") : false
+    );
+    if (!headerPart || !headerPart.body) {
+      return null;
+    }
+    const header = headerPart.body as { date?: string[] };
+    if (!header || !Array.isArray(header.date) || header.date.length === 0) {
+      return null;
+    }
+    const dateValue = header.date[0];
+    if (!dateValue) {
+      return null;
+    }
+    const parsed = new Date(dateValue);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+  } catch (err) {
+    console.error("Error parsing header date:", err);
     return null;
   }
-  const parsed = new Date(dateValue);
-  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 };
 
 export const fetchSentEmailActivity = async (emails: string[]) => {
@@ -160,7 +190,7 @@ export const fetchSentEmailActivity = async (emails: string[]) => {
   const uniqueEmails = Array.from(
     new Set(
       emails
-        .map((email) => email.toLowerCase().trim())
+        .map((email) => (typeof email === "string" ? email.toLowerCase().trim() : ""))
         .filter((email) => email.length > 0)
     )
   );
@@ -169,27 +199,69 @@ export const fetchSentEmailActivity = async (emails: string[]) => {
     return {};
   }
 
-  const connection = await imaps.connect(config);
+  let connection;
   try {
-    await connection.openBox(SENT_MAILBOX);
+    connection = await imaps.connect(config);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`IMAP connection failed: ${msg}`);
+  }
+
+  try {
+    // Try to open Sent mailbox with fallback
+    const mailboxes = [SENT_MAILBOX, "Sent", "Sent Items", "INBOX.Sent"];
+    let opened = false;
+    let lastError = "";
+
+    for (const mailbox of mailboxes) {
+      try {
+        await connection.openBox(mailbox);
+        opened = true;
+        break;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    if (!opened) {
+      throw new Error(`Could not open any sent mailbox. Last error: ${lastError}`);
+    }
+
     const activity: Record<string, string[]> = {};
 
     for (const email of uniqueEmails) {
-      const searchCriteria = ["OR", ["HEADER", "TO", email], ["HEADER", "CC", email]];
-      const fetchOptions = { bodies: ["HEADER.FIELDS (DATE)"], struct: true };
-      const messages = await connection.search(searchCriteria, fetchOptions);
-      const dates = messages
-        .map((message) => getHeaderDate(message))
-        .filter((date): date is string => Boolean(date))
-        .sort((a, b) => a.localeCompare(b));
+      try {
+        const fetchOptions = { bodies: ["HEADER.FIELDS (DATE)"], struct: true };
 
-      if (dates.length) {
-        activity[email] = dates;
+        // Split into two searches to avoid "OR" related issues with some IMAP servers
+        const toResults = await connection.search([["HEADER", "TO", email]], fetchOptions);
+        const ccResults = await connection.search([["HEADER", "CC", email]], fetchOptions);
+
+        const messageList = [
+          ...(Array.isArray(toResults) ? toResults : []),
+          ...(Array.isArray(ccResults) ? ccResults : []),
+        ];
+
+        const dates = messageList
+          .map((message) => getHeaderDate(message))
+          .filter((date): date is string => Boolean(date))
+          .sort((a, b) => a.localeCompare(b));
+
+        if (dates.length) {
+          activity[email] = dates;
+        }
+      } catch (err) {
+        console.error(`Search failed for ${email}:`, err);
       }
     }
 
     return activity;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`IMAP activity fetch failed: ${msg}`);
   } finally {
-    connection.end();
+    if (connection) {
+      connection.end();
+    }
   }
 };

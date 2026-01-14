@@ -20,6 +20,9 @@ export default function Home() {
             <Link className="hover:text-slate-900" href="/research">
               Research
             </Link>
+            <Link className="hover:text-slate-900" href="/coloring-books">
+              Coloring books
+            </Link>
           </nav>
         </header>
         {mockModeEnabled ? (
@@ -50,6 +53,18 @@ export default function Home() {
             </h2>
             <p className="mt-2 text-sm text-slate-600">
               Run Tavily research prompts and store high-confidence leads.
+            </p>
+          </Link>
+          <Link
+            href="/coloring-books"
+            className="group rounded-lg border border-slate-200 bg-white p-6 transition hover:border-slate-300"
+          >
+            <h2 className="text-base font-semibold text-slate-900 group-hover:text-slate-700">
+              Coloring books
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Generate 24-page coloring books with editable prompts and PDF
+              export.
             </p>
           </Link>
         </section>

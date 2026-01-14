@@ -1,20 +1,17 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
 import { appendDraftToImap } from "@/app/lib/imapDrafts";
+import { isMockMode } from "@/app/lib/mockMode";
+import { findMockLead } from "@/app/lib/mockLeads";
 
 type DraftRequest = {
   leadId?: number;
+  subject?: string;
+  text?: string;
+  html?: string;
 };
 
 export async function POST(request: Request) {
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
-    return NextResponse.json(
-      { error: "Missing Supabase configuration." },
-      { status: 500 }
-    );
-  }
-
   let payload: DraftRequest;
   try {
     payload = (await request.json()) as DraftRequest;
@@ -25,6 +22,25 @@ export async function POST(request: Request) {
   const leadId = Number(payload?.leadId);
   if (!leadId || Number.isNaN(leadId)) {
     return NextResponse.json({ error: "Missing lead id." }, { status: 400 });
+  }
+
+  if (isMockMode()) {
+    const lead = findMockLead(leadId);
+    if (!lead?.email) {
+      return NextResponse.json(
+        { error: "Lead is missing an email address." },
+        { status: 400 }
+      );
+    }
+    return NextResponse.json({ recipient: lead.email });
+  }
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return NextResponse.json(
+      { error: "Missing Supabase configuration." },
+      { status: 500 }
+    );
   }
 
   const { data: lead, error } = await supabase
@@ -54,11 +70,22 @@ export async function POST(request: Request) {
   }
 
   try {
-    await appendDraftToImap({
-      name: lead.name,
-      company: lead.company,
-      email: lead.email,
-    });
+    await appendDraftToImap(
+      {
+        name: lead.name,
+        company: lead.company,
+        email: lead.email,
+      },
+      payload.subject !== undefined ||
+      payload.text !== undefined ||
+      payload.html !== undefined
+        ? {
+            subject: payload.subject,
+            text: payload.text,
+            html: payload.html,
+          }
+        : undefined
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Draft failed.";
     return NextResponse.json({ error: message }, { status: 500 });

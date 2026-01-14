@@ -16,6 +16,7 @@ type Lead = {
   notes?: string;
   phone?: string;
   summary?: string;
+  replied?: boolean | null;
   sentEmails: string[];
 };
 
@@ -30,6 +31,16 @@ type TemplateResponse = {
   html: string;
 };
 
+type LeadImage = {
+  id: number;
+  lead_id: number;
+  club_name: string;
+  prompt: string;
+  image_url: string;
+  model: string;
+  created_at: string;
+};
+
 type SortKey =
   | "name"
   | "role"
@@ -37,6 +48,7 @@ type SortKey =
   | "email"
   | "phone"
   | "status"
+  | "replied"
   | "relevance_score"
   | "created_at"
   | "summary"
@@ -76,6 +88,8 @@ const sortValue = (lead: Lead, key: SortKey) => {
     }
     case "summary":
       return lead.summary?.toLowerCase() ?? "";
+    case "replied":
+      return lead.replied ? 1 : 0;
     default:
       return (lead[key] ?? "").toString().toLowerCase();
   }
@@ -83,6 +97,7 @@ const sortValue = (lead: Lead, key: SortKey) => {
 
 export default function LeadsPage() {
   const mockModeEnabled = process.env.NEXT_PUBLIC_MOCK_MODE === "true";
+  const leadImageToken = "{{LEAD_IMAGE}}";
   const [existingLeads, setExistingLeads] = useState<Lead[]>([]);
   const [loadingExisting, setLoadingExisting] = useState(false);
   const [existingError, setExistingError] = useState<string | null>(null);
@@ -99,6 +114,10 @@ export default function LeadsPage() {
   const [emailBody, setEmailBody] = useState("");
   const [emailHtml, setEmailHtml] = useState("");
   const [emailFormat, setEmailFormat] = useState<"text" | "html">("text");
+  const [leadImage, setLeadImage] = useState<LeadImage | null>(null);
+  const [loadingLeadImage, setLoadingLeadImage] = useState(false);
+  const [generatingLeadImage, setGeneratingLeadImage] = useState(false);
+  const [leadImageStatus, setLeadImageStatus] = useState<string | null>(null);
   const [sortConfig, setSortConfig] = useState<SortConfig>({
     key: "created_at",
     direction: "desc",
@@ -164,6 +183,8 @@ export default function LeadsPage() {
     setComposerLead(lead);
     setComposerOpen(true);
     setComposerStatus(null);
+    setLeadImage(null);
+    setLeadImageStatus(null);
     setComposerLoading(true);
     try {
       const res = await fetch("/api/email-template", {
@@ -188,12 +209,85 @@ export default function LeadsPage() {
     } finally {
       setComposerLoading(false);
     }
+    void loadLeadImage(lead.id);
   };
 
   const closeComposer = () => {
     setComposerOpen(false);
     setComposerLead(null);
     setComposerStatus(null);
+    setLeadImage(null);
+    setLeadImageStatus(null);
+  };
+
+  const loadLeadImage = async (leadId: number) => {
+    setLoadingLeadImage(true);
+    setLeadImageStatus(null);
+    try {
+      const res = await fetch(`/api/lead-images?leadId=${leadId}`);
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.error || "Failed to load lead image.");
+      }
+      setLeadImage(payload?.image ?? null);
+    } catch (err) {
+      setLeadImageStatus(
+        err instanceof Error ? err.message : "Lead image load failed."
+      );
+    } finally {
+      setLoadingLeadImage(false);
+    }
+  };
+
+  const handleGenerateLeadImage = async () => {
+    if (!composerLead?.id) {
+      return;
+    }
+    setGeneratingLeadImage(true);
+    setLeadImageStatus(null);
+    try {
+      const res = await fetch("/api/lead-images", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leadId: composerLead.id }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.error || "Failed to generate image.");
+      }
+      setLeadImage(payload?.image ?? null);
+    } catch (err) {
+      setLeadImageStatus(
+        err instanceof Error ? err.message : "Image generation failed."
+      );
+    } finally {
+      setGeneratingLeadImage(false);
+    }
+  };
+
+  const handleInsertLeadImage = () => {
+    if (!leadImage) {
+      return;
+    }
+    const imageTag = `<img src="${leadImage.image_url}" alt="Målarboksframsida för ${leadImage.club_name}" style="max-width: 320px; width: 100%; height: auto;" />`;
+    if (emailFormat === "html") {
+      setEmailHtml((prev) =>
+        prev.includes(leadImage.image_url)
+          ? prev
+          : prev.includes(leadImageToken)
+            ? prev.replace(leadImageToken, imageTag)
+            : `${prev}\n\n${imageTag}`
+      );
+    } else {
+      const line = `Image: ${leadImage.image_url}`;
+      setEmailBody((prev) =>
+        prev.includes(leadImage.image_url)
+          ? prev
+          : prev.includes(leadImageToken)
+            ? prev.replace(leadImageToken, line)
+            : `${prev}\n\n${line}`
+      );
+    }
   };
 
   const handleSaveDraft = async () => {
@@ -436,6 +530,15 @@ export default function LeadsPage() {
                     <button
                       type="button"
                       className="flex items-center gap-1"
+                      onClick={() => handleSort("replied")}
+                    >
+                      Replied {getSortLabel("replied")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
                       onClick={() => handleSort("relevance_score")}
                     >
                       Score {getSortLabel("relevance_score")}
@@ -495,6 +598,9 @@ export default function LeadsPage() {
                       </td>
                       <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
                         {lead.status || "new"}
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {lead.replied ? "Yes" : "No"}
                       </td>
                       <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
                         {lead.relevance_score ?? "—"}
@@ -596,6 +702,85 @@ export default function LeadsPage() {
                       />
                     )}
                   </label>
+                  <div className="rounded border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
+                          Lead image (nano banana)
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Generera en kvadratisk målarboksframsida och spara den
+                          i Supabase.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleGenerateLeadImage}
+                          disabled={generatingLeadImage}
+                          className="rounded border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 disabled:opacity-50"
+                        >
+                          {generatingLeadImage
+                            ? "Generating..."
+                            : "Generate image"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleInsertLeadImage}
+                          disabled={!leadImage}
+                          className="rounded bg-slate-900 px-3 py-1 text-xs font-medium text-white disabled:opacity-50"
+                        >
+                          Insert into email
+                        </button>
+                      </div>
+                    </div>
+                    {leadImageStatus ? (
+                      <p className="mt-2 text-xs text-slate-600">
+                        {leadImageStatus}
+                      </p>
+                    ) : null}
+                    {loadingLeadImage ? (
+                      <p className="mt-2 text-xs text-slate-500">
+                        Loading lead image...
+                      </p>
+                    ) : null}
+                    {leadImage ? (
+                      <div className="mt-3 grid gap-3 md:grid-cols-[180px,1fr]">
+                        <div className="overflow-hidden rounded border border-slate-200 bg-white">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={leadImage.image_url}
+                            alt={`Målarboksframsida för ${leadImage.club_name}`}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="space-y-2 text-xs text-slate-600">
+                          <div>
+                            <span className="font-semibold text-slate-700">
+                              Club:
+                            </span>{" "}
+                            {leadImage.club_name}
+                          </div>
+                          <div>
+                            <span className="font-semibold text-slate-700">
+                              Prompt:
+                            </span>{" "}
+                            {leadImage.prompt}
+                          </div>
+                          <div>
+                            <span className="font-semibold text-slate-700">
+                              Stored:
+                            </span>{" "}
+                            {formatDateTime(leadImage.created_at)}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-xs text-slate-500">
+                        No image generated yet for this lead.
+                      </p>
+                    )}
+                  </div>
                   {emailFormat === "html" ? (
                     <div className="rounded border border-slate-200 bg-slate-50 p-3 text-sm">
                       <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">

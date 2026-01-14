@@ -49,6 +49,7 @@ export const buildDraftTemplate = (recipient: DraftRecipient) => {
   const clubName = recipient.company?.trim() || "er klubb";
 
   const subject = `En unik ${clubName}-målarbok för de yngre supportrarna?`;
+  const imageToken = "{{LEAD_IMAGE}}";
   const text = `Hej ${firstName}!
 
 Jag har en idé som jag tror skulle passa perfekt för ${clubName}s yngre supportrar: en skräddarsydd, designad målarbok med klubbens motiv.
@@ -56,6 +57,10 @@ Jag har en idé som jag tror skulle passa perfekt för ${clubName}s yngre suppor
 Vi på staffli.se gör specialdesignade målarböcker som ofta ges bort som present och blir ett skärmfritt sätt att bygga klubbkärlek redan från tidig ålder. Böckerna tas med på resor, utflykter och till och med på matchdagar - och blir på så sätt även extra marknadsföring för klubben.
 
 Ska jag skicka över  mer info om produkt och prissättning? Eller känns idén helt fel av någon anledning?
+
+Så här skulle det kunna se ut:
+
+${imageToken}
 
 Ses gärna för en lunch, kaffe eller digitalt möte!
 
@@ -67,6 +72,8 @@ Staffli`;
 <p>Jag har en idé som jag tror skulle passa perfekt för <strong>${clubName}</strong>s yngre supportrar: en skräddarsydd, designad målarbok med klubbens motiv.</p>
 <p>Vi på <a href="https://staffli.se">staffli.se</a> gör specialdesignade målarböcker som ofta ges bort som present och blir ett skärmfritt sätt att bygga klubbkärlek redan från tidig ålder. Böckerna tas med på resor, utflykter och till och med på matchdagar - och blir på så sätt även extra marknadsföring för klubben.</p>
 <p>Ska jag skicka över mer info om produkt och prissättning? Eller känns idén helt fel av någon anledning?</p>
+<p>Så här skulle det kunna se ut:</p>
+<p>${imageToken}</p>
 <p>Ses gärna för en lunch, kaffe eller digitalt möte!</p>
 <p>Varma hälsningar,<br />Axel Norell<br />Staffli</p>`;
 

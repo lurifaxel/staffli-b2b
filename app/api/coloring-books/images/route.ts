@@ -36,96 +36,109 @@ const createMockImageDataUrl = (prompt: string) => {
 };
 
 export async function POST(req: Request) {
-  const body = await req.json().catch(() => null);
-  const bookId = typeof body?.bookId === "string" ? body.bookId : "";
-  const prompt = typeof body?.prompt === "string" ? body.prompt : "";
-  const organization =
-    typeof body?.organization === "string" ? body.organization : "";
-  const index = Number(body?.index);
+  try {
+    const body = await req.json().catch(() => null);
+    const bookId = typeof body?.bookId === "string" ? body.bookId : "";
+    const prompt = typeof body?.prompt === "string" ? body.prompt : "";
+    const organization =
+      typeof body?.organization === "string" ? body.organization : "";
+    const index = Number(body?.index);
 
-  if (!bookId || !prompt || Number.isNaN(index)) {
-    return NextResponse.json(
-      { error: "Missing book id, prompt, or index." },
-      { status: 400 }
-    );
-  }
+    if (!bookId || !prompt || Number.isNaN(index)) {
+      return NextResponse.json(
+        { error: "Missing book id, prompt, or index." },
+        { status: 400 }
+      );
+    }
 
-  if (isMockMode()) {
+    if (isMockMode()) {
+      const createdAt = new Date().toISOString();
+      const storagePath = `mock/coloring-books/${bookId}/image-${index}/${Date.now()}-${IMAGE_MODEL}.svg`;
+      return NextResponse.json({
+        imageUrl: createMockImageDataUrl(prompt),
+        storagePath,
+        createdAt,
+        prompt,
+        model: IMAGE_MODEL,
+      });
+    }
+
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      return NextResponse.json(
+        { error: "Supabase is not configured." },
+        { status: 500 }
+      );
+    }
+
+    const geminiKey = process.env.GEMINI_API_KEY;
+    if (!geminiKey) {
+      return NextResponse.json(
+        { error: "Missing GEMINI_API_KEY." },
+        { status: 500 }
+      );
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey: geminiKey,
+      apiVersion: "v1beta",
+    });
+
+    const imageResponse = await ai.models.generateImages({
+      model: IMAGE_MODEL,
+      prompt: buildImagePrompt(prompt, organization),
+      config: {
+        numberOfImages: 1,
+      },
+    });
+
+    const imageBytes =
+      imageResponse.generatedImages?.[0]?.image?.imageBytes ?? null;
+
+    if (!imageBytes) {
+      return NextResponse.json(
+        { error: "Image generation failed." },
+        { status: 500 }
+      );
+    }
+
+    const bytes = Buffer.from(imageBytes, "base64");
+    const blob = new Blob([bytes], { type: "image/png" });
     const createdAt = new Date().toISOString();
-    const storagePath = `mock/coloring-books/${bookId}/image-${index}/${Date.now()}-${IMAGE_MODEL}.svg`;
+    const storagePath = `coloring-books/${bookId}/image-${index}/${Date.now()}-${IMAGE_MODEL}.png`;
+
+    const { error: uploadError } = await supabase.storage
+      .from("files")
+      .upload(storagePath, blob, {
+        contentType: "image/png",
+        upsert: true,
+      });
+
+    if (uploadError) {
+      return NextResponse.json({ error: uploadError.message }, { status: 500 });
+    }
+
+    const { data: publicUrlData } = supabase.storage
+      .from("files")
+      .getPublicUrl(storagePath);
+
     return NextResponse.json({
-      imageUrl: createMockImageDataUrl(prompt),
+      imageUrl: publicUrlData.publicUrl,
       storagePath,
       createdAt,
       prompt,
       model: IMAGE_MODEL,
-    });
-  }
-
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
+    } satisfies ImageResponse);
+  } catch (error) {
+    console.error("Image generation error:", error);
     return NextResponse.json(
-      { error: "Supabase is not configured." },
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "An unexpected error occurred during image generation.",
+      },
       { status: 500 }
     );
   }
-
-  const geminiKey = process.env.GEMINI_API_KEY;
-  if (!geminiKey) {
-    return NextResponse.json(
-      { error: "Missing GEMINI_API_KEY." },
-      { status: 500 }
-    );
-  }
-
-  const ai = new GoogleGenAI({
-    apiKey: geminiKey,
-    apiVersion: "v1beta",
-  });
-
-  const imageResponse = await ai.models.generateImages({
-    model: IMAGE_MODEL,
-    prompt: buildImagePrompt(prompt, organization),
-    config: {
-      numberOfImages: 1,
-    },
-  });
-
-  const imageBytes =
-    imageResponse.generatedImages?.[0]?.image?.imageBytes ?? null;
-
-  if (!imageBytes) {
-    return NextResponse.json(
-      { error: "Image generation failed." },
-      { status: 500 }
-    );
-  }
-
-  const bytes = Buffer.from(imageBytes, "base64");
-  const blob = new Blob([bytes], { type: "image/png" });
-  const createdAt = new Date().toISOString();
-  const storagePath = `coloring-books/${bookId}/image-${index}/${Date.now()}-${IMAGE_MODEL}.png`;
-
-  const { error: uploadError } = await supabase.storage
-    .from("files")
-    .upload(storagePath, blob, {
-      contentType: "image/png",
-      upsert: true,
-    });
-
-  if (uploadError) {
-    return NextResponse.json({ error: uploadError.message }, { status: 500 });
-  }
-
-  const { data: publicUrlData } = supabase.storage
-    .from("files")
-    .getPublicUrl(storagePath);
-
-  return NextResponse.json({
-    imageUrl: publicUrlData.publicUrl,
-    storagePath,
-    createdAt,
-    prompt,
-    model: IMAGE_MODEL,
-  } satisfies ImageResponse);
 }

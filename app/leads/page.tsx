@@ -74,7 +74,9 @@ const formatDateTime = (value?: string) => {
 };
 
 const getLatestSentAt = (lead: Lead) =>
-  lead.sentEmails.length ? lead.sentEmails[lead.sentEmails.length - 1] : null;
+  lead.sentEmails && lead.sentEmails.length
+    ? lead.sentEmails[lead.sentEmails.length - 1]
+    : null;
 
 const sortValue = (lead: Lead, key: SortKey) => {
   switch (key) {
@@ -612,7 +614,7 @@ export default function LeadsPage() {
                         {formatDateTime(lead.created_at)}
                       </td>
                       <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {lead.sentEmails.length ? (
+                        {lead.sentEmails && lead.sentEmails.length ? (
                           <div className="space-y-1">
                             <div>{formatDateTime(latestSentAt ?? undefined)}</div>
                             <div className="text-[11px] text-slate-400">
@@ -640,8 +642,8 @@ export default function LeadsPage() {
                             href={
                               lead.id
                                 ? `/coloring-books?leadId=${lead.id}&company=${encodeURIComponent(
-                                    lead.company || ""
-                                  )}`
+                                  lead.company || ""
+                                )}`
                                 : "/coloring-books"
                             }
                             className="rounded border border-slate-300 bg-white px-3 py-1 text-center text-xs text-slate-700"

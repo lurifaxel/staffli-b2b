@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
+import { isMockMode } from "@/app/lib/mockMode";
+import { importMockLeads } from "@/app/lib/mockLeads";
 
 type LeadImport = {
   name: string | null;
@@ -154,14 +156,6 @@ const getLeadKey = (lead: LeadImport) => {
 };
 
 export async function POST(request: Request) {
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
-    return NextResponse.json(
-      { error: "Missing Supabase configuration." },
-      { status: 500 }
-    );
-  }
-
   let payload: CsvImportPayload;
   try {
     payload = (await request.json()) as CsvImportPayload;
@@ -172,6 +166,19 @@ export async function POST(request: Request) {
   const csvText = payload?.csvText?.trim();
   if (!csvText) {
     return NextResponse.json({ error: "CSV content is required." }, { status: 400 });
+  }
+
+  if (isMockMode()) {
+    const result = importMockLeads(csvText);
+    return NextResponse.json(result);
+  }
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return NextResponse.json(
+      { error: "Missing Supabase configuration." },
+      { status: 500 }
+    );
   }
 
   const rows = parseCsv(csvText);

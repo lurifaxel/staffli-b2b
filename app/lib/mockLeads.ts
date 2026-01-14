@@ -14,6 +14,7 @@ export type MockLead = {
   notes?: string | null;
   phone?: string | null;
   summary?: string | null;
+  replied?: boolean | null;
   sentEmails: string[];
 };
 
@@ -195,6 +196,7 @@ const loadCsvLeads = (): MockLead[] => {
         phone: lead.phone,
         status: "new",
         relevance_score: null,
+        replied: false,
         sentEmails: [],
       };
     });
@@ -300,6 +302,7 @@ export const importMockLeads = (csvText: string): ImportResult => {
         phone: lead.phone,
         status: "new",
         relevance_score: null,
+        replied: false,
         sentEmails: [],
       });
       inserted += 1;

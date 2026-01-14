@@ -114,7 +114,7 @@ The app inserts leads without duplicating existing records:
 - Fallback match is by name + company.
 
 Current expected columns include:
-`name`, `role`, `company`, `email`, `linkedin_url`, `relevance_score`, `notes`, `phone`, `summary`, `status`.
+`name`, `role`, `company`, `email`, `linkedin_url`, `relevance_score`, `notes`, `phone`, `summary`, `status`, `replied`.
 
 ### Apply/Verify DB Migrations
 

@@ -10,7 +10,7 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 * **Templates & Free-text:** Supports structured templates or standard free-text entry, including a default outreach template that inserts the recipient name.
 * **Draft + Send:** Create drafts for review or append a finalized message to the IMAP `Sent` mailbox.
 * **Rich Formatting:** HTML templates support bold text and links (with plain-text fallback).
-* **Sent Mail Tracking:** Scans the configured IMAP `Sent` mailbox to show outreach history per lead.
+* **Sent Mail Tracking:** robust lookup in `Sent`, `INBOX.Sent`, etc., to show outreach history per lead.
 
 ### 2. 🕵️‍♂️ AI Deep Research Agent
 
@@ -21,15 +21,23 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 ### 3. 📂 Cloud Asset Management
 
 * **Off-Device Storage:** Generates Images and PDFs in the browser.
-* **Supabase Storage:** Uploads assets directly to Supabase buckets (`files`), ensuring no files clutter the local machine.
+* **Supabase Storage:** Uploads assets directly to Supabase buckets (`files`), ensuring no files clutter the local machine. Uses Signed URLs for secure access.
+
+### 4. 🎨 Coloring Book Builder
+
+* **Organization-first workflow:** Create books tied to a lead company or a custom organization name.
+* **Prompt + image control:** Seed one instruction to auto-generate 24 prompts, edit each prompt, and regenerate versions.
+* **AI Image Gen:** Uses Google **Imagen 3/4** models for high-quality, specialized coloring book art.
+* **Drag-and-drop ordering:** Reorder pages before export.
+* **PDF export:** Consolidate pages into a square PDF and store it in Supabase for download.
 
 ---
 
 ## 🛠️ Tech Stack
 
 * **Framework:** [Next.js 14+](https://nextjs.org) (App Router)
-* **Database & Storage:** [Supabase](https://supabase.com) (Postgres + S3-compatible Storage)
-* **AI & Search:** [Gemini API](https://ai.google.dev/gemini-api/docs) (Logic) + [Tavily API](https://tavily.com) (Live Web Search)
+* **Database & Storage:** [Supabase](https://supabase.com) (Postgres + Storage with Signed URLs)
+* **AI & Search:** [Gemini API](https://ai.google.dev/gemini-api/docs) (Logic, Imagen 4 for images) + [Tavily API](https://tavily.com) (Live Web Search)
 * **Email Backend:** `imap-simple` (IMAP Connection) + `mailcomposer` (MIME generation)
 * **PDF Generation:** `jspdf` / `html2canvas`
 
@@ -104,7 +112,7 @@ Open [http://localhost:3000](https://www.google.com/search?q=http://localhost:30
 
 ## 🗄️ Database & Storage Setup (Supabase)
 
-1. **Storage:** Create a new public bucket named `files`.
+1. **Storage:** Create a new bucket named `files`. It can be **private** (default) or public; the app generates Signed URLs for secure access.
 2. **Database:** Run the migrations in `supabase/migrations/` to keep the `leads` table aligned with the app.
 
 ### Leads table notes

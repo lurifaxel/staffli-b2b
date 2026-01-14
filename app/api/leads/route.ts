@@ -40,7 +40,8 @@ export async function GET() {
     const emails = leads
       .map((lead) => lead.email)
       .filter((email): email is string => Boolean(email));
-    sentEmailActivity = await fetchSentEmailActivity(emails);
+    const activity = await fetchSentEmailActivity(emails);
+    sentEmailActivity = activity || {};
   } catch (err) {
     sentEmailError =
       err instanceof Error ? err.message : "Unable to load sent emails.";
@@ -48,7 +49,7 @@ export async function GET() {
 
   const leadsWithSentEmails = leads.map((lead) => ({
     ...lead,
-    sentEmails: lead.email
+    sentEmails: lead.email && sentEmailActivity
       ? sentEmailActivity[lead.email.toLowerCase()] || []
       : [],
   }));

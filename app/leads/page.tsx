@@ -74,7 +74,9 @@ const formatDateTime = (value?: string) => {
 };
 
 const getLatestSentAt = (lead: Lead) =>
-  lead.sentEmails.length ? lead.sentEmails[lead.sentEmails.length - 1] : null;
+  lead.sentEmails && lead.sentEmails.length
+    ? lead.sentEmails[lead.sentEmails.length - 1]
+    : null;
 
 const sortValue = (lead: Lead, key: SortKey) => {
   switch (key) {
@@ -400,6 +402,9 @@ export default function LeadsPage() {
             <Link className="hover:text-slate-900" href="/research">
               Research
             </Link>
+            <Link className="hover:text-slate-900" href="/coloring-books">
+              Coloring books
+            </Link>
           </nav>
         </header>
         {mockModeEnabled ? (
@@ -609,7 +614,7 @@ export default function LeadsPage() {
                         {formatDateTime(lead.created_at)}
                       </td>
                       <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {lead.sentEmails.length ? (
+                        {lead.sentEmails && lead.sentEmails.length ? (
                           <div className="space-y-1">
                             <div>{formatDateTime(latestSentAt ?? undefined)}</div>
                             <div className="text-[11px] text-slate-400">
@@ -624,14 +629,28 @@ export default function LeadsPage() {
                         {lead.summary || "—"}
                       </td>
                       <td className="border-b border-slate-100 py-3">
-                        <button
-                          type="button"
-                          onClick={() => void openComposer(lead)}
-                          disabled={!lead.email}
-                          className="rounded border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 disabled:opacity-50"
-                        >
-                          Preview & edit
-                        </button>
+                        <div className="flex flex-col gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void openComposer(lead)}
+                            disabled={!lead.email}
+                            className="rounded border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 disabled:opacity-50"
+                          >
+                            Preview & edit
+                          </button>
+                          <Link
+                            href={
+                              lead.id
+                                ? `/coloring-books?leadId=${lead.id}&company=${encodeURIComponent(
+                                  lead.company || ""
+                                )}`
+                                : "/coloring-books"
+                            }
+                            className="rounded border border-slate-300 bg-white px-3 py-1 text-center text-xs text-slate-700"
+                          >
+                            Create coloring book
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -642,8 +661,8 @@ export default function LeadsPage() {
         </section>
         {composerOpen ? (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 py-8">
-            <div className="w-full max-w-3xl rounded-lg bg-white p-6 shadow-xl">
-              <div className="flex items-start justify-between gap-4">
+            <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-lg bg-white shadow-xl">
+              <div className="flex items-start justify-between gap-4 p-6 pb-0">
                 <div>
                   <h2 className="text-lg font-semibold">Email draft</h2>
                   <p className="text-xs text-slate-500">
@@ -659,148 +678,150 @@ export default function LeadsPage() {
                   Close
                 </button>
               </div>
-              {composerLoading ? (
-                <p className="mt-4 text-sm text-slate-500">
-                  Loading email template...
-                </p>
-              ) : (
-                <div className="mt-4 grid gap-4">
-                  <label className="grid gap-1 text-sm text-slate-700">
-                    Subject
-                    <input
-                      value={emailSubject}
-                      onChange={(event) => setEmailSubject(event.target.value)}
-                      className="rounded border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </label>
-                  <label className="grid gap-1 text-sm text-slate-700">
-                    Format
-                    <select
-                      value={emailFormat}
-                      onChange={(event) =>
-                        setEmailFormat(event.target.value as "text" | "html")
-                      }
-                      className="rounded border border-slate-300 px-3 py-2 text-sm"
-                    >
-                      <option value="text">Plain text</option>
-                      <option value="html">HTML</option>
-                    </select>
-                  </label>
-                  <label className="grid gap-1 text-sm text-slate-700">
-                    Message
-                    {emailFormat === "html" ? (
-                      <textarea
-                        value={emailHtml}
-                        onChange={(event) => setEmailHtml(event.target.value)}
-                        className="min-h-[220px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+              <div className="flex-1 overflow-y-auto p-6">
+                {composerLoading ? (
+                  <p className="text-sm text-slate-500">
+                    Loading email template...
+                  </p>
+                ) : (
+                  <div className="grid gap-4">
+                    <label className="grid gap-1 text-sm text-slate-700">
+                      Subject
+                      <input
+                        value={emailSubject}
+                        onChange={(event) => setEmailSubject(event.target.value)}
+                        className="rounded border border-slate-300 px-3 py-2 text-sm"
                       />
-                    ) : (
-                      <textarea
-                        value={emailBody}
-                        onChange={(event) => setEmailBody(event.target.value)}
-                        className="min-h-[220px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
-                      />
-                    )}
-                  </label>
-                  <div className="rounded border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-                          Lead image (nano banana)
+                    </label>
+                    <label className="grid gap-1 text-sm text-slate-700">
+                      Format
+                      <select
+                        value={emailFormat}
+                        onChange={(event) =>
+                          setEmailFormat(event.target.value as "text" | "html")
+                        }
+                        className="rounded border border-slate-300 px-3 py-2 text-sm"
+                      >
+                        <option value="text">Plain text</option>
+                        <option value="html">HTML</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-1 text-sm text-slate-700">
+                      Message
+                      {emailFormat === "html" ? (
+                        <textarea
+                          value={emailHtml}
+                          onChange={(event) => setEmailHtml(event.target.value)}
+                          className="min-h-[220px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+                        />
+                      ) : (
+                        <textarea
+                          value={emailBody}
+                          onChange={(event) => setEmailBody(event.target.value)}
+                          className="min-h-[220px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+                        />
+                      )}
+                    </label>
+                    <div className="rounded border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
+                            Lead image (nano banana)
+                          </div>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Generera en kvadratisk målarboksframsida och spara den
+                            i Supabase.
+                          </p>
                         </div>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Generera en kvadratisk målarboksframsida och spara den
-                          i Supabase.
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleGenerateLeadImage}
+                            disabled={generatingLeadImage}
+                            className="rounded border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 disabled:opacity-50"
+                          >
+                            {generatingLeadImage
+                              ? "Generating..."
+                              : "Generate image"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleInsertLeadImage}
+                            disabled={!leadImage}
+                            className="rounded bg-slate-900 px-3 py-1 text-xs font-medium text-white disabled:opacity-50"
+                          >
+                            Insert into email
+                          </button>
+                        </div>
+                      </div>
+                      {leadImageStatus ? (
+                        <p className="mt-2 text-xs text-slate-600">
+                          {leadImageStatus}
                         </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleGenerateLeadImage}
-                          disabled={generatingLeadImage}
-                          className="rounded border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 disabled:opacity-50"
-                        >
-                          {generatingLeadImage
-                            ? "Generating..."
-                            : "Generate image"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleInsertLeadImage}
-                          disabled={!leadImage}
-                          className="rounded bg-slate-900 px-3 py-1 text-xs font-medium text-white disabled:opacity-50"
-                        >
-                          Insert into email
-                        </button>
-                      </div>
+                      ) : null}
+                      {loadingLeadImage ? (
+                        <p className="mt-2 text-xs text-slate-500">
+                          Loading lead image...
+                        </p>
+                      ) : null}
+                      {leadImage ? (
+                        <div className="mt-3 grid gap-3 md:grid-cols-[180px,1fr]">
+                          <div className="overflow-hidden rounded border border-slate-200 bg-white">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={leadImage.image_url}
+                              alt={`Målarboksframsida för ${leadImage.club_name}`}
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                          <div className="space-y-2 text-xs text-slate-600">
+                            <div>
+                              <span className="font-semibold text-slate-700">
+                                Club:
+                              </span>{" "}
+                              {leadImage.club_name}
+                            </div>
+                            <div>
+                              <span className="font-semibold text-slate-700">
+                                Prompt:
+                              </span>{" "}
+                              {leadImage.prompt}
+                            </div>
+                            <div>
+                              <span className="font-semibold text-slate-700">
+                                Stored:
+                              </span>{" "}
+                              {formatDateTime(leadImage.created_at)}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-3 text-xs text-slate-500">
+                          No image generated yet for this lead.
+                        </p>
+                      )}
                     </div>
-                    {leadImageStatus ? (
-                      <p className="mt-2 text-xs text-slate-600">
-                        {leadImageStatus}
-                      </p>
-                    ) : null}
-                    {loadingLeadImage ? (
-                      <p className="mt-2 text-xs text-slate-500">
-                        Loading lead image...
-                      </p>
-                    ) : null}
-                    {leadImage ? (
-                      <div className="mt-3 grid gap-3 md:grid-cols-[180px,1fr]">
-                        <div className="overflow-hidden rounded border border-slate-200 bg-white">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={leadImage.image_url}
-                            alt={`Målarboksframsida för ${leadImage.club_name}`}
-                            className="h-full w-full object-cover"
-                          />
+                    {emailFormat === "html" ? (
+                      <div className="rounded border border-slate-200 bg-slate-50 p-3 text-sm">
+                        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
+                          HTML preview
                         </div>
-                        <div className="space-y-2 text-xs text-slate-600">
-                          <div>
-                            <span className="font-semibold text-slate-700">
-                              Club:
-                            </span>{" "}
-                            {leadImage.club_name}
-                          </div>
-                          <div>
-                            <span className="font-semibold text-slate-700">
-                              Prompt:
-                            </span>{" "}
-                            {leadImage.prompt}
-                          </div>
-                          <div>
-                            <span className="font-semibold text-slate-700">
-                              Stored:
-                            </span>{" "}
-                            {formatDateTime(leadImage.created_at)}
-                          </div>
-                        </div>
+                        <div
+                          className="prose prose-sm mt-2 max-w-none text-slate-700"
+                          dangerouslySetInnerHTML={{ __html: emailHtml }}
+                        />
                       </div>
-                    ) : (
-                      <p className="mt-3 text-xs text-slate-500">
-                        No image generated yet for this lead.
-                      </p>
-                    )}
+                    ) : null}
                   </div>
-                  {emailFormat === "html" ? (
-                    <div className="rounded border border-slate-200 bg-slate-50 p-3 text-sm">
-                      <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-                        HTML preview
-                      </div>
-                      <div
-                        className="prose prose-sm mt-2 max-w-none text-slate-700"
-                        dangerouslySetInnerHTML={{ __html: emailHtml }}
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              )}
-              {composerStatus ? (
-                <p className="mt-4 text-sm text-slate-600">{composerStatus}</p>
-              ) : null}
-              <p className="mt-2 text-xs text-slate-400">
-                Sending appends the message to the configured IMAP Sent mailbox.
-              </p>
-              <div className="mt-6 flex flex-wrap items-center gap-3">
+                )}
+                {composerStatus ? (
+                  <p className="mt-4 text-sm text-slate-600">{composerStatus}</p>
+                ) : null}
+                <p className="mt-2 text-xs text-slate-400">
+                  Sending appends the message to the configured IMAP Sent mailbox.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 p-6 pt-4">
                 <button
                   type="button"
                   onClick={handleSaveDraft}

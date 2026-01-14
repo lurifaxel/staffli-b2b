@@ -61,9 +61,9 @@ export const buildDraftTemplate = (recipient: DraftRecipient) => {
   const imageToken = "{{LEAD_IMAGE}}";
   const text = `Hej ${firstName}!
 
-Jag har en idé som jag tror skulle passa perfekt för ${clubName}s yngre supportrar: en skräddarsydd, designad målarbok med klubbens motiv.
+Jag har en idé som jag tror skulle passa perfekt för ${clubName}s yngre supportrar: en **skräddarsydd, designad målarbok** med klubbens motiv.
 
-Vi på staffli.se gör specialdesignade målarböcker som ofta ges bort som present och blir ett skärmfritt sätt att bygga klubbkärlek redan från tidig ålder. Böckerna tas med på resor, utflykter och till och med på matchdagar - och blir på så sätt även extra marknadsföring för klubben.
+Vi på staffli.se gör specialdesignade målarböcker som ofta ges bort som present och blir ett **skärmfritt sätt att bygga klubbkärlek redan från tidig ålder**. Böckerna tas med på resor, utflykter och till och med på matchdagar - och blir på så sätt även **extra marknadsföring för klubben**.
 
 Ska jag skicka över  mer info om produkt och prissättning? Eller känns idén helt fel av någon anledning?
 
@@ -78,12 +78,19 @@ Axel Norell
 Staffli`;
 
   const html = `<p>Hej ${firstName}!</p>
-<p>Jag har en idé som jag tror skulle passa perfekt för <strong>${clubName}</strong>s yngre supportrar: en skräddarsydd, designad målarbok med klubbens motiv.</p>
-<p>Vi på <a href="https://staffli.se">staffli.se</a> gör specialdesignade målarböcker som ofta ges bort som present och blir ett skärmfritt sätt att bygga klubbkärlek redan från tidig ålder. Böckerna tas med på resor, utflykter och till och med på matchdagar - och blir på så sätt även extra marknadsföring för klubben.</p>
+<br>
+<p>Jag har en idé som jag tror skulle passa perfekt för ${clubName}s yngre supportrar: en <strong>skräddarsydd, designad målarbok</strong> med klubbens motiv.</p>
+<br>
+<p>Vi på <a href="https://staffli.se">staffli.se</a> gör specialdesignade målarböcker som ofta ges bort som present och blir ett <strong>skärmfritt sätt att bygga klubbkärlek redan från tidig ålder</strong>. Böckerna tas med på resor, utflykter och till och med på matchdagar - och blir på så sätt även <strong>extra marknadsföring för klubben</strong>.</p>
+<br>
 <p>Ska jag skicka över mer info om produkt och prissättning? Eller känns idén helt fel av någon anledning?</p>
+<br>
 <p>Så här skulle det kunna se ut:</p>
+<br>
 <p>${imageToken}</p>
+<br>
 <p>Ses gärna för en lunch, kaffe eller digitalt möte!</p>
+<br>
 <p>Varma hälsningar,<br />Axel Norell<br />Staffli</p>`;
 
   return { subject, text, html };

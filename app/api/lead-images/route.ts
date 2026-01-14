@@ -4,7 +4,9 @@ import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
 import { isMockMode } from "@/app/lib/mockMode";
 import { findMockLead } from "@/app/lib/mockLeads";
 
-const IMAGE_MODEL = "nano-banana";
+// gemini-2.5-flash-image
+// gemini-3-pro-image-preview
+const IMAGE_MODEL = "imagen-4.0-generate-001";
 
 type LeadImageRecord = {
   id: number;
@@ -190,11 +192,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: uploadError.message }, { status: 500 });
   }
 
-  const { data: publicUrlData } = supabase.storage
+  const { data: signedUrlData, error: signedUrlError } = await supabase.storage
     .from("files")
-    .getPublicUrl(storagePath);
+    .createSignedUrl(storagePath, 60 * 60 * 24 * 365); // 1 year validity
 
-  const imageUrl = publicUrlData.publicUrl;
+  if (signedUrlError || !signedUrlData) {
+    return NextResponse.json(
+      { error: signedUrlError?.message || "Failed to generate signed URL." },
+      { status: 500 }
+    );
+  }
+
+  const imageUrl = signedUrlData.signedUrl;
 
   const { data: record, error: insertError } = await supabase
     .from("lead_images")

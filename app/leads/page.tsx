@@ -400,6 +400,9 @@ export default function LeadsPage() {
             <Link className="hover:text-slate-900" href="/research">
               Research
             </Link>
+            <Link className="hover:text-slate-900" href="/coloring-books">
+              Coloring books
+            </Link>
           </nav>
         </header>
         {mockModeEnabled ? (
@@ -624,14 +627,28 @@ export default function LeadsPage() {
                         {lead.summary || "—"}
                       </td>
                       <td className="border-b border-slate-100 py-3">
-                        <button
-                          type="button"
-                          onClick={() => void openComposer(lead)}
-                          disabled={!lead.email}
-                          className="rounded border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 disabled:opacity-50"
-                        >
-                          Preview & edit
-                        </button>
+                        <div className="flex flex-col gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void openComposer(lead)}
+                            disabled={!lead.email}
+                            className="rounded border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 disabled:opacity-50"
+                          >
+                            Preview & edit
+                          </button>
+                          <Link
+                            href={
+                              lead.id
+                                ? `/coloring-books?leadId=${lead.id}&company=${encodeURIComponent(
+                                    lead.company || ""
+                                  )}`
+                                : "/coloring-books"
+                            }
+                            className="rounded border border-slate-300 bg-white px-3 py-1 text-center text-xs text-slate-700"
+                          >
+                            Create coloring book
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );

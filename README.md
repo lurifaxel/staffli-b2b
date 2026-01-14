@@ -23,6 +23,13 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 * **Off-Device Storage:** Generates Images and PDFs in the browser.
 * **Supabase Storage:** Uploads assets directly to Supabase buckets (`files`), ensuring no files clutter the local machine.
 
+### 4. 🎨 Coloring Book Builder
+
+* **Organization-first workflow:** Create books tied to a lead company or a custom organization name.
+* **Prompt + image control:** Seed one instruction to auto-generate 24 prompts, edit each prompt, and regenerate versions.
+* **Drag-and-drop ordering:** Reorder pages before export.
+* **PDF export:** Consolidate pages into a square PDF and store it in Supabase for download.
+
 ---
 
 ## 🛠️ Tech Stack

@@ -95,6 +95,9 @@ export default function ResearchPage() {
             <Link className="font-medium text-slate-900" href="/research">
               Research
             </Link>
+            <Link className="hover:text-slate-900" href="/coloring-books">
+              Coloring books
+            </Link>
           </nav>
         </header>
         {mockModeEnabled ? (

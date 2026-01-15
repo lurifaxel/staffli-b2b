@@ -156,7 +156,6 @@ export async function POST(req: Request) {
 
   const ai = new GoogleGenAI({
     apiKey: geminiKey,
-    apiVersion: "v1beta",
   });
 
   const imageResponse = await ai.models.generateImages({

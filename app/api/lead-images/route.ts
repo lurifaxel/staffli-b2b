@@ -6,7 +6,7 @@ import { findMockLead } from "@/app/lib/mockLeads";
 
 // gemini-2.5-flash-image
 // gemini-3-pro-image-preview
-const IMAGE_MODEL = "imagen-4.0-generate-001";
+const IMAGE_MODEL = "gemini-3-pro-image-preview";
 
 type LeadImageRecord = {
   id: number;

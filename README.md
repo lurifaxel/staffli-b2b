@@ -149,12 +149,6 @@ This project is optimized for [Vercel](https://vercel.com).
 
 ---
 
-### 🤖 Context for AI Assistants
+## Possible future improvements
 
-*If you are an LLM reading this repo context:*
-
-* This app uses `imap-simple` to **APPEND** messages to the `Drafts` mailbox. Do not use SMTP.
-* Use `Tavily` for external data gathering, not generic scraping.
-* Images/PDFs should be uploaded as `Blob` objects to Supabase Storage using the JS SDK.
-
----
+- 

@@ -9,8 +9,10 @@ type Lead = {
   name: string;
   role: string;
   company: string;
+  location?: string | null;
   email?: string;
   linkedin_url?: string;
+
   relevance_score?: number | null;
   status?: string;
   notes?: string;
@@ -45,7 +47,9 @@ type SortKey =
   | "name"
   | "role"
   | "company"
+  | "location"
   | "email"
+  | "linkedin_url"
   | "phone"
   | "status"
   | "replied"
@@ -53,6 +57,7 @@ type SortKey =
   | "created_at"
   | "summary"
   | "sentEmails";
+
 
 type SortConfig = {
   key: SortKey;
@@ -93,9 +98,10 @@ const sortValue = (lead: Lead, key: SortKey) => {
     case "replied":
       return lead.replied ? 1 : 0;
     default:
-      return (lead[key] ?? "").toString().toLowerCase();
+      return (lead[key as keyof Lead] ?? "").toString().toLowerCase();
   }
 };
+
 
 export default function LeadsPage() {
   const mockModeEnabled = process.env.NEXT_PUBLIC_MOCK_MODE === "true";
@@ -508,11 +514,30 @@ export default function LeadsPage() {
                     <button
                       type="button"
                       className="flex items-center gap-1"
+                      onClick={() => handleSort("location")}
+                    >
+                      Location {getSortLabel("location")}
+                    </button>
+                  </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
                       onClick={() => handleSort("email")}
                     >
                       Email {getSortLabel("email")}
                     </button>
                   </th>
+                  <th className="border-b border-slate-200 py-2 pr-4">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("linkedin_url")}
+                    >
+                      LinkedIn {getSortLabel("linkedin_url")}
+                    </button>
+                  </th>
+
                   <th className="border-b border-slate-200 py-2 pr-4">
                     <button
                       type="button"
@@ -596,8 +621,26 @@ export default function LeadsPage() {
                         {lead.company || "Company TBD"}
                       </td>
                       <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {lead.location || "—"}
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
                         {lead.email || "Email TBD"}
                       </td>
+                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                        {lead.linkedin_url ? (
+                          <a
+                            href={lead.linkedin_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-600 hover:underline"
+                          >
+                            Profile
+                          </a>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+
                       <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
                         {lead.phone || "Phone TBD"}
                       </td>

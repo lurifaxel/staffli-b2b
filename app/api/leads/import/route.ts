@@ -7,12 +7,14 @@ type LeadImport = {
   name: string | null;
   role: string | null;
   company: string | null;
+  location: string | null;
   email: string | null;
   linkedin_url: string | null;
   notes: string | null;
   summary: string | null;
   phone: string | null;
 };
+
 
 type ExistingLead = LeadImport & { id: number };
 
@@ -24,12 +26,14 @@ const HEADER_ALIASES: Record<keyof LeadImport, string[]> = {
   name: ["name", "full_name"],
   role: ["role", "title", "job_title"],
   company: ["company", "organization", "company_name"],
+  location: ["location", "city", "address"],
   email: ["email", "email_address"],
   linkedin_url: ["linkedin_url", "linkedin", "linkedin_profile"],
   notes: ["notes", "note"],
   summary: ["summary", "about", "description"],
   phone: ["phone", "phone_number", "mobile"],
 };
+
 
 const normalizeHeader = (value: string) =>
   value
@@ -102,12 +106,14 @@ const toNormalizedLead = (
     name: null,
     role: null,
     company: null,
+    location: null,
     email: null,
     linkedin_url: null,
     notes: null,
     summary: null,
     phone: null,
   };
+
 
   row.forEach((value, index) => {
     const headerKey = headerMap[index];
@@ -224,8 +230,9 @@ export async function POST(request: Request) {
   if (emails.length) {
     const { data } = await supabase
       .from("leads")
-      .select("id,name,role,company,email,linkedin_url,notes,summary,phone")
+      .select("id,name,role,company,location,email,linkedin_url,notes,summary,phone")
       .in("email", emails);
+
     if (data) {
       existingLeads.push(...(data as ExistingLead[]));
     }
@@ -234,9 +241,10 @@ export async function POST(request: Request) {
   if (names.length && companies.length) {
     const { data } = await supabase
       .from("leads")
-      .select("id,name,role,company,email,linkedin_url,notes,summary,phone")
+      .select("id,name,role,company,location,email,linkedin_url,notes,summary,phone")
       .in("name", names)
       .in("company", companies);
+
     if (data) {
       existingLeads.push(...(data as ExistingLead[]));
     }
@@ -297,12 +305,14 @@ export async function POST(request: Request) {
         name: lead.name,
         role: lead.role,
         company: lead.company,
+        location: lead.location,
         email: lead.email,
         linkedin_url: lead.linkedin_url,
         notes: lead.notes,
         summary: lead.summary,
         phone: lead.phone,
       }))
+
     );
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

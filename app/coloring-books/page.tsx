@@ -92,14 +92,20 @@ export default function ColoringBooksPage() {
   const [generatingImages, setGeneratingImages] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [savingBook, setSavingBook] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<string | null>(null);
 
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [supabasePdfUrl, setSupabasePdfUrl] = useState<string | null>(null);
-  const [bookId] = useState(() =>
+  const [bookId, setBookId] = useState(() =>
     globalThis.crypto?.randomUUID?.() || `book-${Date.now()}`
   );
+
+  const [existingBooks, setExistingBooks] = useState<any[]>([]);
+  const [loadingBooks, setLoadingBooks] = useState(false);
+
 
   useEffect(() => {
     const loadLeads = async () => {
@@ -143,6 +149,42 @@ export default function ColoringBooksPage() {
       setOrganization(lead.company);
     }
   }, [leads, selectedLeadId]);
+
+  const loadExistingBooks = async (criteria: { organization?: string; leadId?: number }) => {
+    if (!criteria.organization && !criteria.leadId) return;
+    setLoadingBooks(true);
+    try {
+      const params = new URLSearchParams();
+      if (criteria.leadId) params.append("leadId", criteria.leadId.toString());
+      if (criteria.organization) params.append("organization", criteria.organization);
+
+      const res = await fetch(`/api/coloring-books?${params.toString()}`);
+      const payload = await res.json();
+      if (res.ok) {
+        setExistingBooks(payload.books || []);
+      }
+    } catch (err) {
+      console.error("Failed to load books", err);
+    } finally {
+      setLoadingBooks(false);
+    }
+  };
+
+  useEffect(() => {
+    if (organization || selectedLeadId) {
+      void loadExistingBooks({ organization, leadId: selectedLeadId ?? undefined });
+    }
+  }, [organization, selectedLeadId]);
+
+  const handleSelectBook = (book: any) => {
+    setBookId(book.id);
+    setOrganization(book.organization);
+    setSeedPrompt(book.seed_prompt || "");
+    setImages(book.structure || []);
+    setSelectedImageId(book.structure?.[0]?.id || null);
+    setSaveStatus(`Loaded book: ${new Date(book.updated_at).toLocaleString()}`);
+  };
+
 
   const companyOptions = useMemo(() => {
     const normalized = leads
@@ -371,10 +413,48 @@ export default function ColoringBooksPage() {
     return index >= 0 ? index : 0;
   }, [images, selectedImageId]);
 
+  const handleSaveBook = async () => {
+    if (!organization.trim()) {
+      setSaveStatus("Organization name is required to save.");
+      return;
+    }
+    setSavingBook(true);
+    setSaveStatus(null);
+    try {
+      const res = await fetch("/api/coloring-books", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: bookId,
+          organization,
+          leadId: selectedLeadId,
+          seedPrompt,
+          structure: images,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || "Failed to save book.");
+      setSaveStatus("Book saved successfully.");
+      void loadExistingBooks({ organization, leadId: selectedLeadId ?? undefined });
+    } catch (err) {
+      setSaveStatus(err instanceof Error ? err.message : "Save failed.");
+    } finally {
+      setSavingBook(false);
+    }
+  };
+
+  const handleNewBook = () => {
+    setBookId(globalThis.crypto?.randomUUID?.() || `book-${Date.now()}`);
+    setImages([]);
+    setSeedPrompt("");
+    setSaveStatus("Started a new book.");
+  };
+
   const handleExportPdf = async () => {
     setPdfStatus(null);
     setSupabasePdfUrl(null);
     setDownloadUrl(null);
+
     const pages = images.map((item) =>
       item.versions.find((version) => version.id === item.activeVersionId)
     );
@@ -517,6 +597,35 @@ export default function ColoringBooksPage() {
                   Linked to lead #{selectedLeadId}.
                 </p>
               ) : null}
+
+              {existingBooks.length > 0 && (
+                <div className="mt-4 pt-4 border-t border-slate-100">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Existing Books</h3>
+                  <div className="space-y-2">
+                    {existingBooks.map((book) => (
+                      <button
+                        key={book.id}
+                        onClick={() => handleSelectBook(book)}
+                        className={`w-full text-left p-2 text-xs rounded border transition ${book.id === bookId ? 'border-slate-400 bg-white' : 'border-slate-200 hover:border-slate-300 bg-slate-50'}`}
+                      >
+                        <div className="font-medium text-slate-700">
+                          ID: {book.id.slice(0, 8)}...
+                        </div>
+                        <div className="text-slate-400">
+                          Updated: {new Date(book.updated_at).toLocaleDateString()}
+                        </div>
+                      </button>
+                    ))}
+                    <button
+                      onClick={handleNewBook}
+                      className="w-full p-2 text-xs border border-dashed border-slate-300 rounded text-slate-500 hover:bg-slate-50"
+                    >
+                      + Start New Book
+                    </button>
+                  </div>
+                </div>
+              )}
+
             </div>
             <div className="space-y-4">
               <div>
@@ -594,8 +703,8 @@ export default function ColoringBooksPage() {
                         onDrop={() => handleDrop(index)}
                         onClick={() => setSelectedImageId(item.id)}
                         className={`flex w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition ${isSelected
-                            ? "border-slate-400 bg-white"
-                            : "border-transparent bg-white/70 hover:border-slate-200"
+                          ? "border-slate-400 bg-white"
+                          : "border-transparent bg-white/70 hover:border-slate-200"
                           }`}
                       >
                         <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white">
@@ -738,8 +847,8 @@ export default function ColoringBooksPage() {
                                     );
                                   }}
                                   className={`relative flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition ${isActive
-                                      ? "border-slate-500 ring-2 ring-slate-300"
-                                      : "border-slate-200 hover:border-slate-300"
+                                    ? "border-slate-500 ring-2 ring-slate-300"
+                                    : "border-slate-200 hover:border-slate-300"
                                     }`}
                                 >
                                   <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-50">
@@ -782,26 +891,38 @@ export default function ColoringBooksPage() {
 
         <section className="rounded-lg border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+            <div className="flex-1">
               <h2 className="text-sm font-semibold text-slate-700">
-                Export PDF
+                Save & Export
               </h2>
               <p className="text-xs text-slate-500">
-                Consolidate the current order into a square PDF and store it in
-                Supabase.
+                Save your progress or export the final 24-page PDF.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void handleExportPdf()}
-              disabled={exportingPdf}
-              className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-xs text-white disabled:opacity-60"
-            >
-              {exportingPdf ? "Creating PDF..." : "Create PDF"}
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void handleSaveBook()}
+                disabled={savingBook}
+                className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700 disabled:opacity-60"
+              >
+                {savingBook ? "Saving..." : "Save Book"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportPdf()}
+                disabled={exportingPdf}
+                className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-xs text-white disabled:opacity-60"
+              >
+                {exportingPdf ? "Creating PDF..." : "Export PDF"}
+              </button>
+            </div>
           </div>
+          {saveStatus ? (
+            <p className="mt-2 text-xs text-slate-500 font-medium">{saveStatus}</p>
+          ) : null}
           {pdfStatus ? (
-            <p className="mt-2 text-xs text-slate-500">{pdfStatus}</p>
+            <p className="mt-1 text-xs text-slate-500">{pdfStatus}</p>
           ) : null}
           <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
             {downloadUrl ? (
@@ -825,6 +946,7 @@ export default function ColoringBooksPage() {
             ) : null}
           </div>
         </section>
+
       </main>
     </div>
   );

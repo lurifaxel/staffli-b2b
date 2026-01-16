@@ -90,7 +90,9 @@ export default function ColoringBooksPage() {
   const [pdfStatus, setPdfStatus] = useState<string | null>(null);
   const [generatingPrompts, setGeneratingPrompts] = useState(false);
   const [generatingImages, setGeneratingImages] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
@@ -186,7 +188,7 @@ export default function ColoringBooksPage() {
       if (!res.ok) {
         throw new Error(
           (payload as { error?: string })?.error ||
-            "Failed to generate prompts."
+          "Failed to generate prompts."
         );
       }
       const nextPrompts = (payload.prompts || []).slice(0, PROMPT_COUNT);
@@ -212,10 +214,10 @@ export default function ColoringBooksPage() {
       prev.map((item, idx) =>
         idx === index
           ? {
-              ...item,
-              versions: [...item.versions, version],
-              activeVersionId: version.id,
-            }
+            ...item,
+            versions: [...item.versions, version],
+            activeVersionId: version.id,
+          }
           : item
       )
     );
@@ -297,6 +299,51 @@ export default function ColoringBooksPage() {
       );
     }
   };
+
+  const handleUploadImage = async (index: number, file: File) => {
+    const item = images[index];
+    if (!item) {
+      return;
+    }
+    setUploadingImage(true);
+    setImageStatus(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("bookId", bookId);
+      formData.append("index", index.toString());
+      formData.append("prompt", item.prompt);
+
+      const res = await fetch("/api/coloring-books/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.error || "Upload failed.");
+      }
+
+      let imageUrl = payload.imageUrl;
+      if (mockModeEnabled) {
+        imageUrl = (await blobToDataUrl(file)) as string;
+      }
+
+      updateImageVersion(index, {
+        id: globalThis.crypto?.randomUUID?.() || `ver-${Date.now()}`,
+        url: imageUrl,
+        storagePath: payload.storagePath,
+        createdAt: payload.createdAt || new Date().toISOString(),
+        prompt: payload.prompt || item.prompt,
+        model: "upload",
+      });
+      setImageStatus(`Uploaded image for page ${index + 1}.`);
+    } catch (err) {
+      setImageStatus(err instanceof Error ? err.message : "Upload failed.");
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
 
   const handleDragStart = (index: number) => {
     setDragIndex(index);
@@ -546,11 +593,10 @@ export default function ColoringBooksPage() {
                         onDragOver={(event) => event.preventDefault()}
                         onDrop={() => handleDrop(index)}
                         onClick={() => setSelectedImageId(item.id)}
-                        className={`flex w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition ${
-                          isSelected
+                        className={`flex w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition ${isSelected
                             ? "border-slate-400 bg-white"
                             : "border-transparent bg-white/70 hover:border-slate-200"
-                        }`}
+                          }`}
                       >
                         <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white">
                           {activeVersion ? (
@@ -631,11 +677,28 @@ export default function ColoringBooksPage() {
                         <button
                           type="button"
                           onClick={() => void handleRegenerate(selectedIndex)}
-                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+                          disabled={generatingImages}
+                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50"
                         >
                           Regenerate
                         </button>
+                        <label className="cursor-pointer rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50">
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(event) => {
+                              const file = event.target.files?.[0];
+                              if (file) {
+                                void handleUploadImage(selectedIndex, file);
+                              }
+                            }}
+                            disabled={uploadingImage}
+                          />
+                          {uploadingImage ? "Uploading..." : "Upload image"}
+                        </label>
                       </div>
+
                       {item.versions.length ? (
                         <div className="mt-2 text-[11px] text-slate-400">
                           {item.versions.length} attempts stored in Supabase.
@@ -667,18 +730,17 @@ export default function ColoringBooksPage() {
                                       prev.map((entry, idx) =>
                                         idx === selectedIndex
                                           ? {
-                                              ...entry,
-                                              activeVersionId: version.id,
-                                            }
+                                            ...entry,
+                                            activeVersionId: version.id,
+                                          }
                                           : entry
                                       )
                                     );
                                   }}
-                                  className={`relative flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition ${
-                                    isActive
+                                  className={`relative flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition ${isActive
                                       ? "border-slate-500 ring-2 ring-slate-300"
                                       : "border-slate-200 hover:border-slate-300"
-                                  }`}
+                                    }`}
                                 >
                                   <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-50">
                                     <img

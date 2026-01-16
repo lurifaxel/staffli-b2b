@@ -23,8 +23,9 @@ export async function GET() {
   const { data, error } = await supabase
     .from("leads")
     .select(
-      "id,created_at,name,role,company,email,linkedin_url,relevance_score,status,notes,phone,summary,replied"
+      "id,created_at,name,role,company,location,email,linkedin_url,relevance_score,status,notes,phone,summary,replied"
     )
+
     .order("created_at", { ascending: false })
     .limit(200);
 

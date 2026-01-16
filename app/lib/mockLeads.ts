@@ -7,6 +7,7 @@ export type MockLead = {
   name: string;
   role: string;
   company: string;
+  location?: string | null;
   email: string | null;
   linkedin_url?: string | null;
   relevance_score?: number | null;
@@ -22,12 +23,14 @@ type LeadImport = {
   name: string | null;
   role: string | null;
   company: string | null;
+  location: string | null;
   email: string | null;
   linkedin_url: string | null;
   notes: string | null;
   summary: string | null;
   phone: string | null;
 };
+
 
 type ImportResult = {
   inserted: number;
@@ -39,12 +42,14 @@ const HEADER_ALIASES: Record<keyof LeadImport, string[]> = {
   name: ["name", "full_name"],
   role: ["role", "title", "job_title"],
   company: ["company", "organization", "company_name"],
+  location: ["location", "city", "address"],
   email: ["email", "email_address"],
   linkedin_url: ["linkedin_url", "linkedin", "linkedin_profile"],
   notes: ["notes", "note"],
   summary: ["summary", "about", "description"],
   phone: ["phone", "phone_number", "mobile"],
 };
+
 
 const normalizeHeader = (value: string) =>
   value
@@ -124,12 +129,14 @@ const toNormalizedLead = (
     name: null,
     role: null,
     company: null,
+    location: null,
     email: null,
     linkedin_url: null,
     notes: null,
     summary: null,
     phone: null,
   };
+
 
   row.forEach((value, index) => {
     const headerKey = headerMap[index];
@@ -189,6 +196,7 @@ const loadCsvLeads = (): MockLead[] => {
         name: lead.name ?? "Unknown",
         role: lead.role ?? "Role TBD",
         company: lead.company ?? "Company TBD",
+        location: lead.location,
         email: lead.email ?? "",
         linkedin_url: lead.linkedin_url,
         notes: lead.notes,
@@ -199,6 +207,7 @@ const loadCsvLeads = (): MockLead[] => {
         replied: false,
         sentEmails: [],
       };
+
     });
   } catch {
     return [];
@@ -269,10 +278,12 @@ export const importMockLeads = (csvText: string): ImportResult => {
       company: lead.company,
       email: lead.email,
       linkedin_url: lead.linkedin_url ?? null,
+      location: lead.location ?? null,
       notes: lead.notes ?? null,
       summary: lead.summary ?? null,
       phone: lead.phone ?? null,
     });
+
     if (key) {
       existingByKey.set(key, lead);
     }
@@ -295,6 +306,7 @@ export const importMockLeads = (csvText: string): ImportResult => {
         name: lead.name ?? "Unknown",
         role: lead.role ?? "Role TBD",
         company: lead.company ?? "Company TBD",
+        location: lead.location,
         email: lead.email ?? "",
         linkedin_url: lead.linkedin_url,
         notes: lead.notes,
@@ -305,6 +317,7 @@ export const importMockLeads = (csvText: string): ImportResult => {
         replied: false,
         sentEmails: [],
       });
+
       inserted += 1;
       return;
     }
@@ -314,6 +327,7 @@ export const importMockLeads = (csvText: string): ImportResult => {
       "name",
       "role",
       "company",
+      "location",
       "email",
       "linkedin_url",
       "notes",
@@ -321,14 +335,16 @@ export const importMockLeads = (csvText: string): ImportResult => {
       "phone",
     ];
 
+
     fields.forEach((field) => {
       const incoming = lead[field];
       const current = existing[field] as string | null | undefined;
       if (!isBlank(current) || isBlank(incoming)) {
         return;
       }
-      updates[field] = incoming ?? null;
+      updates[field as keyof MockLead] = (incoming ?? undefined) as any;
     });
+
 
     if (Object.keys(updates).length === 0) {
       skipped += 1;

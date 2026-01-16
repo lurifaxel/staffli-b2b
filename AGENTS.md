@@ -18,6 +18,7 @@ Welcome! This repo is a Next.js 16 App Router app for internal B2B sales automat
 - Always keep on track with whatever you're doing, and avoid scope creep. If you find things that you think should be changed, add them to the possible future improvements list in `README.md`
 - If you run into issues, or the user informs you of issues working together, suggest how to improve either the code, the documentation, or the way you work together.
 - If you add new env vars, update `README.md`.
+- If you modify the database schema, add a migration script in `supabase/migrations/` and tell the user to run it in Supabase.
 - Keep documentation up to date, e.g. everything in `README.md` (e.g. features etc.), docstrings for functions etc.
 - Add brief comments in-line in code only where logic is non-obvious.
 - Prefer TypeScript types at module boundaries.

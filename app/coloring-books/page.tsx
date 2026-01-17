@@ -83,14 +83,18 @@ export default function ColoringBooksPage() {
   const [leadError, setLeadError] = useState<string | null>(null);
   const [organization, setOrganization] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
-  const [seedPrompt, setSeedPrompt] = useState("");
+  const [seedPrompt, setSeedPrompt] = useState("A soccer team playing in expected and unexpected places. The style is cute and comfy, black-and-white line art, no blocks of color or grey shades.");
   const [images, setImages] = useState<BookImage[]>([]);
   const [promptStatus, setPromptStatus] = useState<string | null>(null);
   const [imageStatus, setImageStatus] = useState<string | null>(null);
   const [pdfStatus, setPdfStatus] = useState<string | null>(null);
   const [generatingPrompts, setGeneratingPrompts] = useState(false);
   const [generatingImages, setGeneratingImages] = useState(false);
+  const [regeneratingIndex, setRegeneratingIndex] = useState<number | null>(null);
+  const [currentlyGeneratingIndex, setCurrentlyGeneratingIndex] = useState<number | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+
+
   const [exportingPdf, setExportingPdf] = useState(false);
   const [savingBook, setSavingBook] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
@@ -310,6 +314,7 @@ export default function ColoringBooksPage() {
     setImageStatus(null);
     try {
       for (let index = 0; index < images.length; index += 1) {
+        setCurrentlyGeneratingIndex(index);
         setImageStatus(`Generating image ${index + 1} of ${images.length}...`);
         // eslint-disable-next-line no-await-in-loop
         await generateImageForIndex(index);
@@ -321,8 +326,10 @@ export default function ColoringBooksPage() {
       );
     } finally {
       setGeneratingImages(false);
+      setCurrentlyGeneratingIndex(null);
     }
   };
+
 
   const handlePromptChange = (index: number, value: string) => {
     setImages((prev) =>
@@ -332,6 +339,7 @@ export default function ColoringBooksPage() {
 
   const handleRegenerate = async (index: number) => {
     setImageStatus(null);
+    setRegeneratingIndex(index);
     try {
       await generateImageForIndex(index);
       setImageStatus(`Generated new version for page ${index + 1}.`);
@@ -339,8 +347,11 @@ export default function ColoringBooksPage() {
       setImageStatus(
         err instanceof Error ? err.message : "Image generation failed."
       );
+    } finally {
+      setRegeneratingIndex(null);
     }
   };
+
 
   const handleUploadImage = async (index: number, file: File) => {
     const item = images[index];
@@ -707,19 +718,24 @@ export default function ColoringBooksPage() {
                           : "border-transparent bg-white/70 hover:border-slate-200"
                           }`}
                       >
-                        <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white">
+                        <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white relative">
                           {activeVersion ? (
                             <img
                               src={activeVersion.url}
                               alt={`Preview ${index + 1}`}
                               className="h-full w-full object-cover"
                             />
+                          ) : currentlyGeneratingIndex === index || regeneratingIndex === index ? (
+                            <div className="flex items-center justify-center w-full h-full bg-slate-50">
+                              <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-slate-500" />
+                            </div>
                           ) : (
                             <span className="text-[10px] text-slate-400">
                               Empty
                             </span>
                           )}
                         </div>
+
                         <div className="flex-1">
                           <div className="font-medium text-slate-700">
                             Page {index + 1}
@@ -759,19 +775,25 @@ export default function ColoringBooksPage() {
                           Select a preview to edit
                         </span>
                       </div>
-                      <div className="mt-3 aspect-square w-full overflow-hidden rounded border border-slate-200 bg-white">
+                      <div className="mt-3 aspect-square w-full overflow-hidden rounded border border-slate-200 bg-white relative">
                         {activeVersion ? (
                           <img
                             src={activeVersion.url}
                             alt={`Coloring page ${selectedIndex + 1}`}
                             className="h-full w-full object-cover"
                           />
+                        ) : regeneratingIndex === selectedIndex || currentlyGeneratingIndex === selectedIndex ? (
+                          <div className="flex flex-col items-center justify-center w-full h-full bg-slate-50 gap-2">
+                            <span className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-slate-600" />
+                            <span className="text-xs text-slate-500 font-medium">Generating image...</span>
+                          </div>
                         ) : (
                           <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
                             No image yet
                           </div>
                         )}
                       </div>
+
                       <label className="mt-3 grid gap-1 text-xs text-slate-600">
                         Prompt
                         <textarea
@@ -786,11 +808,19 @@ export default function ColoringBooksPage() {
                         <button
                           type="button"
                           onClick={() => void handleRegenerate(selectedIndex)}
-                          disabled={generatingImages}
-                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50"
+                          disabled={generatingImages || regeneratingIndex !== null}
+                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50 flex items-center gap-1"
                         >
-                          Regenerate
+                          {regeneratingIndex === selectedIndex ? (
+                            <>
+                              <span className="h-2 w-2 animate-spin rounded-full border border-slate-300 border-t-slate-600" />
+                              Regenerating...
+                            </>
+                          ) : (
+                            "Regenerate"
+                          )}
                         </button>
+
                         <label className="cursor-pointer rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50">
                           <input
                             type="file"

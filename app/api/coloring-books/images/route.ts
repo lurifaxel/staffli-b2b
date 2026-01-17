@@ -3,11 +3,12 @@ import { GoogleGenAI } from "@google/genai";
 import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
 import { isMockMode } from "@/app/lib/mockMode";
 
-// gemini-2.5-flash-image
-// gemini-3-pro-image-preview
-const IMAGE_MODEL = "imagen-4.0-generate-001";
+// stable image generation model
+const IMAGE_MODEL = "imagen-4.0-fast-generate-001";
 
 type ImageResponse = {
+
+
   imageUrl: string;
   storagePath: string;
   createdAt: string;
@@ -17,8 +18,9 @@ type ImageResponse = {
 
 const buildImagePrompt = (prompt: string, organization: string) => {
   const orgHint = organization ? ` for ${organization}` : "";
-  return `${prompt}${orgHint}. Square aspect ratio. Crisp coloring book line art, no text.`;
+  return `Simple coloring book page for kids, ${prompt}${orgHint}. Bold black outlines, white background, no shading, no colors, high contrast, minimalist clean line art, square aspect ratio.`;
 };
+
 
 const createMockImageDataUrl = (prompt: string) => {
   const safePrompt = prompt.replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -98,6 +100,7 @@ export async function POST(req: Request) {
       imageResponse.generatedImages?.[0]?.image?.imageBytes ?? null;
 
     if (!imageBytes) {
+      console.error("Image generation failed. Response:", JSON.stringify(imageResponse, null, 2));
       return NextResponse.json(
         { error: "Image generation failed." },
         { status: 500 }
@@ -138,16 +141,16 @@ export async function POST(req: Request) {
       prompt,
       model: IMAGE_MODEL,
     } satisfies ImageResponse);
+
   } catch (error) {
     console.error("Image generation error:", error);
     return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "An unexpected error occurred during image generation.",
-      },
+      { error: error instanceof Error ? error.message : String(error) },
       { status: 500 }
     );
   }
 }
+
+
+
+

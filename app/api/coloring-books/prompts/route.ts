@@ -16,8 +16,8 @@ const safeJsonParse = (text: string) => {
   }
 };
 
-const buildFallbackPrompts = (seedPrompt: string, organization: string) => {
-  const base = seedPrompt.trim() || "Playful animals and cozy scenes";
+const buildFallbackPrompts = (themePrompt: string, organization: string) => {
+  const base = themePrompt.trim() || "Playful animals and cozy scenes";
   const orgNote = organization ? ` for ${organization}` : "";
   return Array.from({ length: PROMPT_COUNT }, (_, index) =>
     `Page ${index + 1}: ${base}${orgNote}, square coloring book illustration.`
@@ -26,15 +26,16 @@ const buildFallbackPrompts = (seedPrompt: string, organization: string) => {
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
-  const seedPrompt = typeof body?.seedPrompt === "string" ? body.seedPrompt : "";
+  const themePrompt = typeof body?.themePrompt === "string" ? body.themePrompt : (typeof body?.seedPrompt === "string" ? body.seedPrompt : "");
   const organization =
     typeof body?.organization === "string" ? body.organization : "";
 
   if (isMockMode()) {
     return NextResponse.json({
-      prompts: buildFallbackPrompts(seedPrompt, organization),
+      prompts: buildFallbackPrompts(themePrompt, organization),
     });
   }
+
 
   const geminiKey = process.env.GEMINI_API_KEY;
   if (!geminiKey) {
@@ -51,8 +52,9 @@ export async function POST(req: Request) {
 
   const prompt = `
 Generate ${PROMPT_COUNT} unique, cohesive coloring book page prompts.
-- Seed prompt: ${seedPrompt || "(none)"}
+- Theme prompt: ${themePrompt || "(none)"}
 - Organization: ${organization || "(none)"}
+
 
 Rules:
 - Keep prompts concise (1 sentence each).
@@ -81,7 +83,8 @@ Rules:
     return NextResponse.json({ prompts: prompts.slice(0, PROMPT_COUNT) });
   }
 
-  const fallback = buildFallbackPrompts(seedPrompt, organization);
+  const fallback = buildFallbackPrompts(themePrompt, organization);
+
   const merged = [...prompts, ...fallback].slice(0, PROMPT_COUNT);
 
   return NextResponse.json({ prompts: merged });

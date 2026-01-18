@@ -28,17 +28,19 @@ export async function GET(req: Request) {
 
     const { data, error } = await query.order("updated_at", { ascending: false });
 
-    if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
-    }
+    const books = (data || []).map(book => ({
+        ...book,
+        theme_prompt: book.theme_prompt || book.seed_prompt
+    }));
 
-    return NextResponse.json({ books: data || [] });
+    return NextResponse.json({ books });
+
 }
 
 export async function POST(req: Request) {
     try {
         const body = await req.json();
-        const { id, organization, leadId, seedPrompt, structure } = body;
+        const { id, organization, leadId, themePrompt, stylePrompt, structure } = body;
 
         if (!id || !organization) {
             return NextResponse.json({ error: "Missing id or organization" }, { status: 400 });
@@ -57,10 +59,12 @@ export async function POST(req: Request) {
             id,
             organization,
             lead_id: leadId || null,
-            seed_prompt: seedPrompt,
+            theme_prompt: themePrompt,
+            style_prompt: stylePrompt,
             structure,
             updated_at: new Date().toISOString()
         }).select().single();
+
 
         if (error) {
             return NextResponse.json({ error: error.message }, { status: 500 });

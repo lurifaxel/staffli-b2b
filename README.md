@@ -26,10 +26,14 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 ### 4. 🎨 Coloring Book Builder
 
 * **Organization-first workflow:** Create books tied to a lead company or a custom organization name.
-* **Prompt + image control:** Seed one instruction to auto-generate 24 prompts, edit each prompt, and regenerate versions.
-* **AI Image Gen:** Uses Google **Imagen 3/4** models for high-quality, specialized coloring book art.
+* **Theme + Style prompts:** 
+    * **Theme prompt:** Provide a starter instruction to auto-generate 24 cohesive prompts.
+    * **Style prompt (Global):** Set a global style that is automatically appended to every individual page's prompt for visual consistency.
+* **Version Management:** Regenerate specific pages to create multiple attempts and delete unwanted versions directly from the UI.
+* **AI Image Gen:** Uses Google **Imagen 4 (Fast)** models for high-speed, specialized coloring book art.
 * **Drag-and-drop ordering:** Reorder pages before export.
-* **PDF export:** Consolidate pages into a square PDF and store it in Supabase for download.
+* **PDF export:** Consolidate selected versions into a square PDF and store it in Supabase for download.
+
 
 ---
 
@@ -132,8 +136,12 @@ These commands load `.env.local` automatically (requires `SUPABASE_URL`):
 npm run db:apply -- supabase/migrations/20250112_add_leads_email.sql
 npm run db:apply -- supabase/migrations/20250112_add_leads_phone.sql
 npm run db:apply -- supabase/migrations/20250112_add_leads_summary.sql
+npm run db:apply -- supabase/migrations/20260116_add_coloring_books.sql
+npm run db:apply -- supabase/migrations/20260119_refine_coloring_books.sql
 
 npm run db:verify -- leads email phone summary
+npm run db:verify -- coloring_books theme_prompt style_prompt
+
 ```
 
 ---

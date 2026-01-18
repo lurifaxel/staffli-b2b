@@ -284,6 +284,8 @@ export default function ColoringBooksPage() {
         index,
       }),
     });
+
+
     const payload = (await response.json()) as {
       imageUrl?: string;
       storagePath?: string;
@@ -342,6 +344,8 @@ export default function ColoringBooksPage() {
     setRegeneratingIndex(index);
     try {
       await generateImageForIndex(index);
+
+
       setImageStatus(`Generated new version for page ${index + 1}.`);
     } catch (err) {
       setImageStatus(

@@ -17,9 +17,9 @@ type ImageResponse = {
 };
 
 const buildImagePrompt = (prompt: string, organization: string) => {
-  const orgHint = organization ? ` for ${organization}` : "";
-  return `Simple coloring book page for kids, ${prompt}${orgHint}. Bold black outlines, white background, no shading, no colors, high contrast, minimalist clean line art, square aspect ratio.`;
+  return `Coloring book page: ${prompt}. Simplified line art, thick black outlines, white background, no shading, no gray, high contrast. Professional minimalist clean lines. Square aspect ratio.`;
 };
+
 
 
 const createMockImageDataUrl = (prompt: string) => {
@@ -95,6 +95,9 @@ export async function POST(req: Request) {
         numberOfImages: 1,
       },
     });
+
+
+
 
     const imageBytes =
       imageResponse.generatedImages?.[0]?.image?.imageBytes ?? null;

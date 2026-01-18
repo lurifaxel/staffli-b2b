@@ -83,8 +83,8 @@ export default function ColoringBooksPage() {
   const [leadError, setLeadError] = useState<string | null>(null);
   const [organization, setOrganization] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
-  const [themePrompt, setThemePrompt] = useState("A soccer team playing in expected and unexpected places. The style is cute and comfy, black-and-white line art, no blocks of color or grey shades.");
-  const [stylePrompt, setStylePrompt] = useState("Cute and comfy line art.");
+  const [themePrompt, setThemePrompt] = useState("A soccer team playing in expected and unexpected places.");
+  const [stylePrompt, setStylePrompt] = useState("The style is cute and comfy, black-and-white line art, no blocks of color or grey shades.");
 
   const [images, setImages] = useState<BookImage[]>([]);
   const [promptStatus, setPromptStatus] = useState<string | null>(null);
@@ -95,9 +95,11 @@ export default function ColoringBooksPage() {
   const [regeneratingIndex, setRegeneratingIndex] = useState<number | null>(null);
   const [currentlyGeneratingIndex, setCurrentlyGeneratingIndex] = useState<number | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
-
-
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editPrompt, setEditPrompt] = useState("");
+  const [isEditing, setIsEditing] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+
   const [savingBook, setSavingBook] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
 
@@ -373,8 +375,6 @@ export default function ColoringBooksPage() {
     setRegeneratingIndex(index);
     try {
       await generateImageForIndex(index);
-
-
       setImageStatus(`Generated new version for page ${index + 1}.`);
     } catch (err) {
       setImageStatus(
@@ -384,6 +384,60 @@ export default function ColoringBooksPage() {
       setRegeneratingIndex(null);
     }
   };
+
+  const handleEditSubmit = async () => {
+    const selectedIndex = images.findIndex((item) => item.id === selectedImageId);
+    if (regeneratingIndex !== null || !editPrompt.trim() || selectedIndex === -1) return;
+    const item = images[selectedIndex];
+    if (!item) return;
+
+    const activeVersion = item.versions.find((v) => v.id === item.activeVersionId);
+    if (!activeVersion) {
+      setImageStatus("Generate an image first before editing.");
+      return;
+    }
+
+    setIsEditing(true);
+    setImageStatus(null);
+    setRegeneratingIndex(selectedIndex);
+    setEditModalOpen(false);
+
+    try {
+      const response = await fetch("/api/coloring-books/images/edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookId,
+          index: selectedIndex,
+          prompt: editPrompt,
+          baseStoragePath: activeVersion.storagePath,
+        }),
+      });
+
+      const payload = await response.json();
+      if (!response.ok || !payload.imageUrl || !payload.storagePath) {
+        throw new Error(payload?.error || "Failed to edit image.");
+      }
+
+      updateImageVersion(selectedIndex, {
+        id: globalThis.crypto?.randomUUID?.() || `ver-${Date.now()}`,
+        url: payload.imageUrl,
+        storagePath: payload.storagePath,
+        createdAt: payload.createdAt || new Date().toISOString(),
+        prompt: payload.prompt || `[Edit: ${editPrompt}]`,
+        model: payload.model || "gemini-edit",
+      });
+
+      setImageStatus(`Edited version created for page ${selectedIndex + 1}.`);
+      setEditPrompt("");
+    } catch (err) {
+      setImageStatus(err instanceof Error ? err.message : "Edit failed.");
+    } finally {
+      setRegeneratingIndex(null);
+      setIsEditing(false);
+    }
+  };
+
 
 
   const handleUploadImage = async (index: number, file: File) => {
@@ -570,481 +624,539 @@ export default function ColoringBooksPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-12">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-semibold">Coloring books</h1>
-            <p className="text-xs text-slate-500">
-              Generate 24-page square coloring books with nano banana.
-            </p>
-          </div>
-          <nav className="flex items-center gap-3 text-sm text-slate-600">
-            <Link className="hover:text-slate-900" href="/">
-              Home
-            </Link>
-            <Link className="hover:text-slate-900" href="/leads">
-              Leads
-            </Link>
-            <Link className="hover:text-slate-900" href="/research">
-              Research
-            </Link>
-            <Link className="font-medium text-slate-900" href="/coloring-books">
-              Coloring books
-            </Link>
-          </nav>
-        </header>
-        {mockModeEnabled ? (
-          <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
-            Mock mode enabled — using simulated image generation.
-          </div>
-        ) : null}
+    <>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
-            <div className="space-y-4">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-700">
-                  Organization
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Type a company name and pick from the leads autocomplete.
-                </p>
-              </div>
-              <label className="grid gap-1 text-sm text-slate-700">
-                Organization name
-                <input
-                  value={organization}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setOrganization(value);
-                    const match = companyOptions.find(
-                      (item) =>
-                        item.company.toLowerCase() === value.trim().toLowerCase()
-                    );
-                    setSelectedLeadId(match?.id ?? null);
-                  }}
-                  placeholder="e.g. FC Stockholm"
-                  list="lead-organizations"
-                  className="rounded border border-slate-300 px-3 py-2 text-sm"
-                />
-                <datalist id="lead-organizations">
-                  {companyOptions.map((item) => (
-                    <option key={item.company} value={item.company} />
-                  ))}
-                </datalist>
-              </label>
-              {loadingLeads ? (
-                <p className="text-xs text-slate-500">Loading leads...</p>
-              ) : null}
-              {leadError ? (
-                <p className="text-xs text-red-600">{leadError}</p>
-              ) : null}
-              {selectedLeadId ? (
-                <p className="text-xs text-slate-500">
-                  Linked to lead #{selectedLeadId}.
-                </p>
-              ) : null}
-
-              {existingBooks.length > 0 && (
-                <div className="mt-4 pt-4 border-t border-slate-100">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Existing Books</h3>
-                  <div className="space-y-2">
-                    {existingBooks.map((book) => (
-                      <button
-                        key={book.id}
-                        onClick={() => handleSelectBook(book)}
-                        className={`w-full text-left p-2 text-xs rounded border transition ${book.id === bookId ? 'border-slate-400 bg-white' : 'border-slate-200 hover:border-slate-300 bg-slate-50'}`}
-                      >
-                        <div className="font-medium text-slate-700">
-                          ID: {book.id.slice(0, 8)}...
-                        </div>
-                        <div className="text-slate-400">
-                          Updated: {new Date(book.updated_at).toLocaleDateString()}
-                        </div>
-                      </button>
-                    ))}
-                    <button
-                      onClick={handleNewBook}
-                      className="w-full p-2 text-xs border border-dashed border-slate-300 rounded text-slate-500 hover:bg-slate-50"
-                    >
-                      + Start New Book
-                    </button>
-                  </div>
-                </div>
-              )}
-
-            </div>
-            <div className="space-y-4">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-700">
-                  Theme prompt
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Provide a starter instruction and we will auto-generate 24
-                  prompts.
-                </p>
-              </div>
-              <textarea
-                value={themePrompt}
-                onChange={(event) => setThemePrompt(event.target.value)}
-                placeholder="Example: Friendly animals playing football in a cozy town"
-                className="min-h-[100px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
-              />
-              <div>
-                <h2 className="text-sm font-semibold text-slate-700">
-                  Style prompt (Global)
-                </h2>
-                <p className="text-xs text-slate-500">
-                  This style description is added to the end of every image prompt.
-                </p>
-              </div>
-              <textarea
-                value={stylePrompt}
-                onChange={(event) => setStylePrompt(event.target.value)}
-                placeholder="Example: Thick black outlines, watercolor style..."
-                className="min-h-[80px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
-              />
-
-              <button
-                type="button"
-                onClick={() => void handleGeneratePrompts()}
-                disabled={generatingPrompts}
-                className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-60"
-              >
-                {generatingPrompts ? "Generating prompts..." : "Generate 24 prompts"}
-              </button>
-              {promptStatus ? (
-                <p className="text-xs text-slate-500">{promptStatus}</p>
-              ) : null}
-            </div>
-          </div>
-        </section>
-
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-h-screen bg-slate-50 text-slate-900">
+        <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-12">
+          <header className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold text-slate-700">
-                Image generation
-              </h2>
+              <h1 className="text-xl font-semibold">Coloring books</h1>
               <p className="text-xs text-slate-500">
-                Generate square images with nano banana. Drag cards to reorder.
+                Generate 24-page square coloring books with nano banana.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void handleGenerateAllImages()}
-              disabled={generatingImages || images.length !== PROMPT_COUNT}
-              className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 disabled:opacity-50"
-            >
-              {generatingImages ? "Generating images..." : "Generate 24 images"}
-            </button>
-          </div>
-          {imageStatus ? (
-            <p className="mt-2 text-xs text-slate-500">{imageStatus}</p>
+            <nav className="flex items-center gap-3 text-sm text-slate-600">
+              <Link className="hover:text-slate-900" href="/">
+                Home
+              </Link>
+              <Link className="hover:text-slate-900" href="/leads">
+                Leads
+              </Link>
+              <Link className="hover:text-slate-900" href="/research">
+                Research
+              </Link>
+              <Link className="font-medium text-slate-900" href="/coloring-books">
+                Coloring books
+              </Link>
+            </nav>
+          </header>
+          {mockModeEnabled ? (
+            <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+              Mock mode enabled — using simulated image generation.
+            </div>
           ) : null}
-          <div className="mt-4 grid gap-4 lg:grid-cols-[240px_1fr]">
-            <div className="max-h-[640px] space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Preview</span>
-                <span>{images.length} pages</span>
+
+          <section className="rounded-lg border border-slate-200 bg-white p-5">
+            <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-700">
+                    Organization
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Type a company name and pick from the leads autocomplete.
+                  </p>
+                </div>
+                <label className="grid gap-1 text-sm text-slate-700">
+                  Organization name
+                  <input
+                    value={organization}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setOrganization(value);
+                      const match = companyOptions.find(
+                        (item) =>
+                          item.company.toLowerCase() === value.trim().toLowerCase()
+                      );
+                      setSelectedLeadId(match?.id ?? null);
+                    }}
+                    placeholder="e.g. FC Stockholm"
+                    list="lead-organizations"
+                    className="rounded border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <datalist id="lead-organizations">
+                    {companyOptions.map((item) => (
+                      <option key={item.company} value={item.company} />
+                    ))}
+                  </datalist>
+                </label>
+                {loadingLeads ? (
+                  <p className="text-xs text-slate-500">Loading leads...</p>
+                ) : null}
+                {leadError ? (
+                  <p className="text-xs text-red-600">{leadError}</p>
+                ) : null}
+                {selectedLeadId ? (
+                  <p className="text-xs text-slate-500">
+                    Linked to lead #{selectedLeadId}.
+                  </p>
+                ) : null}
+
+                {existingBooks.length > 0 && (
+                  <div className="mt-4 pt-4 border-t border-slate-100">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Existing Books</h3>
+                    <div className="space-y-2">
+                      {existingBooks.map((book) => (
+                        <button
+                          key={book.id}
+                          onClick={() => handleSelectBook(book)}
+                          className={`w-full text-left p-2 text-xs rounded border transition ${book.id === bookId ? 'border-slate-400 bg-white' : 'border-slate-200 hover:border-slate-300 bg-slate-50'}`}
+                        >
+                          <div className="font-medium text-slate-700">
+                            ID: {book.id.slice(0, 8)}...
+                          </div>
+                          <div className="text-slate-400">
+                            Updated: {new Date(book.updated_at).toLocaleDateString()}
+                          </div>
+                        </button>
+                      ))}
+                      <button
+                        onClick={handleNewBook}
+                        className="w-full p-2 text-xs border border-dashed border-slate-300 rounded text-slate-500 hover:bg-slate-50"
+                      >
+                        + Start New Book
+                      </button>
+                    </div>
+                  </div>
+                )}
+
               </div>
-              {images.length ? (
-                <div className="space-y-2">
-                  {images.map((item, index) => {
-                    const activeVersion = item.versions.find(
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-700">
+                    Theme prompt
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Provide a starter instruction and we will auto-generate 24
+                    prompts.
+                  </p>
+                </div>
+                <textarea
+                  value={themePrompt}
+                  onChange={(event) => setThemePrompt(event.target.value)}
+                  placeholder="Example: Friendly animals playing football in a cozy town"
+                  className="min-h-[100px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+                />
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-700">
+                    Style prompt (Global)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    This style description is added to the end of every image prompt.
+                  </p>
+                </div>
+                <textarea
+                  value={stylePrompt}
+                  onChange={(event) => setStylePrompt(event.target.value)}
+                  placeholder="Example: Thick black outlines, watercolor style..."
+                  className="min-h-[80px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => void handleGeneratePrompts()}
+                  disabled={generatingPrompts}
+                  className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-60"
+                >
+                  {generatingPrompts ? "Generating prompts..." : "Generate 24 prompts"}
+                </button>
+                {promptStatus ? (
+                  <p className="text-xs text-slate-500">{promptStatus}</p>
+                ) : null}
+              </div>
+            </div>
+          </section>
+
+          <section className="rounded-lg border border-slate-200 bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-700">
+                  Image generation
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Generate square images with nano banana. Drag cards to reorder.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleGenerateAllImages()}
+                disabled={generatingImages || images.length !== PROMPT_COUNT}
+                className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 disabled:opacity-50"
+              >
+                {generatingImages ? "Generating images..." : "Generate 24 images"}
+              </button>
+            </div>
+            {imageStatus ? (
+              <p className="mt-2 text-xs text-slate-500">{imageStatus}</p>
+            ) : null}
+            <div className="mt-4 grid gap-4 lg:grid-cols-[240px_1fr]">
+              <div className="max-h-[640px] space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>Preview</span>
+                  <span>{images.length} pages</span>
+                </div>
+                {images.length ? (
+                  <div className="space-y-2">
+                    {images.map((item, index) => {
+                      const activeVersion = item.versions.find(
+                        (version) => version.id === item.activeVersionId
+                      );
+                      const isSelected = item.id === selectedImageId;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          draggable
+                          onDragStart={() => handleDragStart(index)}
+                          onDragOver={(event) => event.preventDefault()}
+                          onDrop={() => handleDrop(index)}
+                          onClick={() => setSelectedImageId(item.id)}
+                          className={`flex w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition ${isSelected
+                            ? "border-slate-400 bg-white"
+                            : "border-transparent bg-white/70 hover:border-slate-200"
+                            }`}
+                        >
+                          <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white relative">
+                            {activeVersion ? (
+                              <img
+                                src={activeVersion.url}
+                                alt={`Preview ${index + 1}`}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : currentlyGeneratingIndex === index || regeneratingIndex === index ? (
+                              <div className="flex items-center justify-center w-full h-full bg-slate-50">
+                                <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-slate-500" />
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-slate-400">
+                                Empty
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex-1">
+                            <div className="font-medium text-slate-700">
+                              Page {index + 1}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {item.versions.length
+                                ? `${item.versions.length} attempts`
+                                : "No attempts yet"}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-400">
+                    Generate prompts to preview pages.
+                  </p>
+                )}
+              </div>
+              <div>
+                {images[selectedIndex] ? (
+                  (() => {
+                    const item = images[selectedIndex];
+                    const activeVersionIndex = item.versions.findIndex(
                       (version) => version.id === item.activeVersionId
                     );
-                    const isSelected = item.id === selectedImageId;
+                    const activeVersion =
+                      activeVersionIndex >= 0
+                        ? item.versions[activeVersionIndex]
+                        : undefined;
                     return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        draggable
-                        onDragStart={() => handleDragStart(index)}
-                        onDragOver={(event) => event.preventDefault()}
-                        onDrop={() => handleDrop(index)}
-                        onClick={() => setSelectedImageId(item.id)}
-                        className={`flex w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition ${isSelected
-                          ? "border-slate-400 bg-white"
-                          : "border-transparent bg-white/70 hover:border-slate-200"
-                          }`}
-                      >
-                        <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white relative">
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 shadow-sm">
+                        <div className="flex items-center justify-between text-xs text-slate-500">
+                          <span>Page {selectedIndex + 1}</span>
+                          <span className="text-[11px]">
+                            Select a preview to edit
+                          </span>
+                        </div>
+                        <div className="mt-3 aspect-square w-full overflow-hidden rounded border border-slate-200 bg-white relative">
                           {activeVersion ? (
                             <img
                               src={activeVersion.url}
-                              alt={`Preview ${index + 1}`}
+                              alt={`Coloring page ${selectedIndex + 1}`}
                               className="h-full w-full object-cover"
                             />
-                          ) : currentlyGeneratingIndex === index || regeneratingIndex === index ? (
-                            <div className="flex items-center justify-center w-full h-full bg-slate-50">
-                              <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-slate-500" />
+                          ) : regeneratingIndex === selectedIndex || currentlyGeneratingIndex === selectedIndex ? (
+                            <div className="flex flex-col items-center justify-center w-full h-full bg-slate-50 gap-2">
+                              <span className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-slate-600" />
+                              <span className="text-xs text-slate-500 font-medium">Generating image...</span>
                             </div>
                           ) : (
-                            <span className="text-[10px] text-slate-400">
-                              Empty
-                            </span>
+                            <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
+                              No image yet
+                            </div>
                           )}
                         </div>
 
-                        <div className="flex-1">
-                          <div className="font-medium text-slate-700">
-                            Page {index + 1}
-                          </div>
-                          <div className="text-[10px] text-slate-400">
-                            {item.versions.length
-                              ? `${item.versions.length} attempts`
-                              : "No attempts yet"}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400">
-                  Generate prompts to preview pages.
-                </p>
-              )}
-            </div>
-            <div>
-              {images[selectedIndex] ? (
-                (() => {
-                  const item = images[selectedIndex];
-                  const activeVersionIndex = item.versions.findIndex(
-                    (version) => version.id === item.activeVersionId
-                  );
-                  const activeVersion =
-                    activeVersionIndex >= 0
-                      ? item.versions[activeVersionIndex]
-                      : undefined;
-                  return (
-                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 shadow-sm">
-                      <div className="flex items-center justify-between text-xs text-slate-500">
-                        <span>Page {selectedIndex + 1}</span>
-                        <span className="text-[11px]">
-                          Select a preview to edit
-                        </span>
-                      </div>
-                      <div className="mt-3 aspect-square w-full overflow-hidden rounded border border-slate-200 bg-white relative">
-                        {activeVersion ? (
-                          <img
-                            src={activeVersion.url}
-                            alt={`Coloring page ${selectedIndex + 1}`}
-                            className="h-full w-full object-cover"
+                        <label className="mt-3 grid gap-1 text-xs text-slate-600">
+                          Prompt
+                          <textarea
+                            value={item.prompt}
+                            onChange={(event) =>
+                              handlePromptChange(selectedIndex, event.target.value)
+                            }
+                            className="min-h-[80px] rounded border border-slate-300 bg-white px-2 py-1 text-xs"
                           />
-                        ) : regeneratingIndex === selectedIndex || currentlyGeneratingIndex === selectedIndex ? (
-                          <div className="flex flex-col items-center justify-center w-full h-full bg-slate-50 gap-2">
-                            <span className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-slate-600" />
-                            <span className="text-xs text-slate-500 font-medium">Generating image...</span>
-                          </div>
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
-                            No image yet
-                          </div>
-                        )}
-                      </div>
-
-                      <label className="mt-3 grid gap-1 text-xs text-slate-600">
-                        Prompt
-                        <textarea
-                          value={item.prompt}
-                          onChange={(event) =>
-                            handlePromptChange(selectedIndex, event.target.value)
-                          }
-                          className="min-h-[80px] rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                        />
-                      </label>
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleRegenerate(selectedIndex)}
-                          disabled={generatingImages || regeneratingIndex !== null}
-                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50 flex items-center gap-1"
-                        >
-                          {regeneratingIndex === selectedIndex ? (
-                            <>
-                              <span className="h-2 w-2 animate-spin rounded-full border border-slate-300 border-t-slate-600" />
-                              Regenerating...
-                            </>
-                          ) : (
-                            "Regenerate"
-                          )}
-                        </button>
-
-                        <label className="cursor-pointer rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50">
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(event) => {
-                              const file = event.target.files?.[0];
-                              if (file) {
-                                void handleUploadImage(selectedIndex, file);
-                              }
-                            }}
-                            disabled={uploadingImage}
-                          />
-                          {uploadingImage ? "Uploading..." : "Upload image"}
                         </label>
-                      </div>
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleRegenerate(selectedIndex)}
+                            disabled={generatingImages || regeneratingIndex !== null}
+                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50 flex items-center gap-1"
+                          >
+                            {regeneratingIndex === selectedIndex ? (
+                              <>
+                                <span className="h-2 w-2 animate-spin rounded-full border border-slate-300 border-t-slate-600" />
+                                Regenerating...
+                              </>
+                            ) : (
+                              "Regenerate"
+                            )}
+                          </button>
 
-                      {item.versions.length ? (
-                        <div className="mt-2 text-[11px] text-slate-400">
-                          {item.versions.length} attempts stored in Supabase.
-                          {activeVersion ? (
-                            <div>
-                              Viewing attempt {activeVersionIndex + 1} created{" "}
-                              {new Date(
-                                activeVersion.createdAt
-                              ).toLocaleString()}
-                              .
+                          <button
+                            type="button"
+                            onClick={() => setEditModalOpen(true)}
+                            disabled={generatingImages || regeneratingIndex !== null || !activeVersion}
+                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50"
+                          >
+                            Edit
+                          </button>
+
+
+                          <label className="cursor-pointer rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50">
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(event) => {
+                                const file = event.target.files?.[0];
+                                if (file) {
+                                  void handleUploadImage(selectedIndex, file);
+                                }
+                              }}
+                              disabled={uploadingImage}
+                            />
+                            {uploadingImage ? "Uploading..." : "Upload image"}
+                          </label>
+                        </div>
+
+                        {item.versions.length ? (
+                          <div className="mt-2 text-[11px] text-slate-400">
+                            {item.versions.length} attempts stored in Supabase.
+                            {activeVersion ? (
+                              <div>
+                                Viewing attempt {activeVersionIndex + 1} created{" "}
+                                {new Date(
+                                  activeVersion.createdAt
+                                ).toLocaleString()}
+                                .
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                        {item.versions.length ? (
+                          <div className="mt-3">
+                            <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                              Attempts preview
                             </div>
-                          ) : null}
-                        </div>
-                      ) : null}
-                      {item.versions.length ? (
-                        <div className="mt-3">
-                          <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
-                            Attempts preview
-                          </div>
-                          <div className="mt-2 flex gap-2 overflow-x-auto pb-2">
-                            {item.versions.map((version, versionIndex) => {
-                              const isActive = version.id === item.activeVersionId;
-                              return (
-                                <button
-                                  key={version.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setImages((prev) =>
-                                      prev.map((entry, idx) =>
-                                        idx === selectedIndex
-                                          ? {
-                                            ...entry,
-                                            activeVersionId: version.id,
-                                          }
-                                          : entry
-                                      )
-                                    );
-                                  }}
-                                  className={`relative group flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition ${isActive
-                                    ? "border-slate-500 ring-2 ring-slate-300"
-                                    : "border-slate-200 hover:border-slate-300"
-                                    }`}
-
-                                >
-                                  <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-50">
-                                    <img
-                                      src={version.url}
-                                      alt={`Attempt ${versionIndex + 1}`}
-                                      className="h-full w-full object-cover"
-                                    />
-                                  </div>
-                                  <label className="flex items-center gap-1 text-[10px] text-slate-500">
-                                    <input
-                                      type="checkbox"
-                                      checked={isActive}
-                                      disabled={item.versions.length === 1}
-                                      readOnly
-                                      className="h-3 w-3"
-                                    />
-                                    Use in book
-                                  </label>
-                                  <div className="text-[9px] text-slate-400">
-                                    Attempt {versionIndex + 1}
-                                  </div>
+                            <div className="mt-2 flex gap-2 overflow-x-auto pb-2">
+                              {item.versions.map((version, versionIndex) => {
+                                const isActive = version.id === item.activeVersionId;
+                                return (
                                   <button
+                                    key={version.id}
                                     type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      if (confirm("Delete this version?")) {
-                                        handleDeleteVersion(selectedIndex, version.id);
-                                      }
+                                    onClick={() => {
+                                      setImages((prev) =>
+                                        prev.map((entry, idx) =>
+                                          idx === selectedIndex
+                                            ? {
+                                              ...entry,
+                                              activeVersionId: version.id,
+                                            }
+                                            : entry
+                                        )
+                                      );
                                     }}
-                                    className="absolute -right-1 -top-1 hidden h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] text-white hover:bg-red-600 group-hover:flex"
-                                    title="Delete this version"
+                                    className={`relative group flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition ${isActive
+                                      ? "border-slate-500 ring-2 ring-slate-300"
+                                      : "border-slate-200 hover:border-slate-300"
+                                      }`}
+
                                   >
-                                    ×
+                                    <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-50">
+                                      <img
+                                        src={version.url}
+                                        alt={`Attempt ${versionIndex + 1}`}
+                                        className="h-full w-full object-cover"
+                                      />
+                                    </div>
+                                    <label className="flex items-center gap-1 text-[10px] text-slate-500">
+                                      <input
+                                        type="checkbox"
+                                        checked={isActive}
+                                        disabled={item.versions.length === 1}
+                                        readOnly
+                                        className="h-3 w-3"
+                                      />
+                                      Use in book
+                                    </label>
+                                    <div className="text-[9px] text-slate-400">
+                                      Attempt {versionIndex + 1}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (confirm("Delete this version?")) {
+                                          handleDeleteVersion(selectedIndex, version.id);
+                                        }
+                                      }}
+                                      className="absolute -right-1 -top-1 hidden h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] text-white hover:bg-red-600 group-hover:flex"
+                                      title="Delete this version"
+                                    >
+                                      ×
+                                    </button>
                                   </button>
-                                </button>
 
-                              );
-                            })}
+                                );
+                              })}
+                            </div>
                           </div>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })()
-              ) : (
-                <div className="flex min-h-[320px] items-center justify-center rounded-lg border border-dashed border-slate-200 bg-white text-sm text-slate-400">
-                  Generate prompts to start editing pages.
-                </div>
-              )}
+                        ) : null}
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <div className="flex min-h-[320px] items-center justify-center rounded-lg border border-dashed border-slate-200 bg-white text-sm text-slate-400">
+                    Generate prompts to start editing pages.
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex-1">
-              <h2 className="text-sm font-semibold text-slate-700">
-                Save & Export
-              </h2>
-              <p className="text-xs text-slate-500">
-                Save your progress or export the final 24-page PDF.
+          <section className="rounded-lg border border-slate-200 bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex-1">
+                <h2 className="text-sm font-semibold text-slate-700">
+                  Save & Export
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Save your progress or export the final 24-page PDF.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handleSaveBook()}
+                  disabled={savingBook}
+                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700 disabled:opacity-60"
+                >
+                  {savingBook ? "Saving..." : "Save Book"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportPdf()}
+                  disabled={exportingPdf}
+                  className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-xs text-white disabled:opacity-60"
+                >
+                  {exportingPdf ? "Creating PDF..." : "Export PDF"}
+                </button>
+              </div>
+            </div>
+            {saveStatus ? (
+              <p className="mt-2 text-xs text-slate-500 font-medium">{saveStatus}</p>
+            ) : null}
+            {pdfStatus ? (
+              <p className="mt-1 text-xs text-slate-500">{pdfStatus}</p>
+            ) : null}
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+              {downloadUrl ? (
+                <a
+                  href={downloadUrl}
+                  download={`coloring-book-${bookId}.pdf`}
+                  className="rounded border border-slate-300 bg-white px-3 py-2 text-slate-700"
+                >
+                  Download PDF
+                </a>
+              ) : null}
+              {supabasePdfUrl ? (
+                <a
+                  href={supabasePdfUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-slate-600 underline"
+                >
+                  Open Supabase PDF
+                </a>
+              ) : null}
+            </div>
+          </section>
+
+        </main>
+      </div>
+
+      {
+        editModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+            <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
+              <h2 className="text-lg font-semibold text-slate-800">Edit Image</h2>
+              <p className="text-sm text-slate-500 mt-1">
+                Describe the changes you want to make to this page.
               </p>
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => void handleSaveBook()}
-                disabled={savingBook}
-                className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700 disabled:opacity-60"
-              >
-                {savingBook ? "Saving..." : "Save Book"}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleExportPdf()}
-                disabled={exportingPdf}
-                className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-xs text-white disabled:opacity-60"
-              >
-                {exportingPdf ? "Creating PDF..." : "Export PDF"}
-              </button>
+              <textarea
+                autoFocus
+                value={editPrompt}
+                onChange={(e) => setEditPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    void handleEditSubmit();
+                  }
+                }}
+                placeholder="e.g., Add a smiling sun in the corner, make the lines thicker..."
+                className="mt-4 min-h-[120px] w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm focus:border-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
+              />
+              <div className="mt-6 flex items-center justify-end gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setEditModalOpen(false)}
+                  className="px-4 py-2 text-slate-600 hover:text-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleEditSubmit()}
+                  disabled={!editPrompt.trim() || isEditing}
+                  className="rounded-lg bg-slate-900 px-6 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {isEditing ? "Applying edit..." : "Apply Edit"}
+                </button>
+              </div>
             </div>
           </div>
-          {saveStatus ? (
-            <p className="mt-2 text-xs text-slate-500 font-medium">{saveStatus}</p>
-          ) : null}
-          {pdfStatus ? (
-            <p className="mt-1 text-xs text-slate-500">{pdfStatus}</p>
-          ) : null}
-          <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
-            {downloadUrl ? (
-              <a
-                href={downloadUrl}
-                download={`coloring-book-${bookId}.pdf`}
-                className="rounded border border-slate-300 bg-white px-3 py-2 text-slate-700"
-              >
-                Download PDF
-              </a>
-            ) : null}
-            {supabasePdfUrl ? (
-              <a
-                href={supabasePdfUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-slate-600 underline"
-              >
-                Open Supabase PDF
-              </a>
-            ) : null}
-          </div>
-        </section>
-
-      </main>
-    </div>
+        )}
+    </>
   );
 }
+
+
+
+

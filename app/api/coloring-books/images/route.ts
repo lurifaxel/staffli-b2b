@@ -16,9 +16,13 @@ type ImageResponse = {
   model: string;
 };
 
-const buildImagePrompt = (prompt: string, organization: string) => {
-  return `Coloring book page: ${prompt}. Simplified line art, thick black outlines, white background, no shading, no gray, high contrast. Professional minimalist clean lines. Square aspect ratio.`;
+const buildImagePrompt = (prompt: string, stylePrompt?: string) => {
+  const base = `Coloring book page: ${prompt}.`;
+  const style = stylePrompt ? ` Style: ${stylePrompt}.` : "";
+  const suffix = " Simplified line art, thick black outlines, white background, no shading, no gray, high contrast. Professional minimalist clean lines. Square aspect ratio.";
+  return `${base}${style}${suffix}`;
 };
+
 
 
 
@@ -44,9 +48,11 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => null);
     const bookId = typeof body?.bookId === "string" ? body.bookId : "";
     const prompt = typeof body?.prompt === "string" ? body.prompt : "";
+    const stylePrompt = typeof body?.stylePrompt === "string" ? body.stylePrompt : "";
     const organization =
       typeof body?.organization === "string" ? body.organization : "";
     const index = Number(body?.index);
+
 
     if (!bookId || !prompt || Number.isNaN(index)) {
       return NextResponse.json(
@@ -90,11 +96,12 @@ export async function POST(req: Request) {
 
     const imageResponse = await ai.models.generateImages({
       model: IMAGE_MODEL,
-      prompt: buildImagePrompt(prompt, organization),
+      prompt: buildImagePrompt(prompt, stylePrompt),
       config: {
         numberOfImages: 1,
       },
     });
+
 
 
 

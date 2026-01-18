@@ -83,7 +83,9 @@ export default function ColoringBooksPage() {
   const [leadError, setLeadError] = useState<string | null>(null);
   const [organization, setOrganization] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
-  const [seedPrompt, setSeedPrompt] = useState("A soccer team playing in expected and unexpected places. The style is cute and comfy, black-and-white line art, no blocks of color or grey shades.");
+  const [themePrompt, setThemePrompt] = useState("A soccer team playing in expected and unexpected places. The style is cute and comfy, black-and-white line art, no blocks of color or grey shades.");
+  const [stylePrompt, setStylePrompt] = useState("Cute and comfy line art.");
+
   const [images, setImages] = useState<BookImage[]>([]);
   const [promptStatus, setPromptStatus] = useState<string | null>(null);
   const [imageStatus, setImageStatus] = useState<string | null>(null);
@@ -183,11 +185,33 @@ export default function ColoringBooksPage() {
   const handleSelectBook = (book: any) => {
     setBookId(book.id);
     setOrganization(book.organization);
-    setSeedPrompt(book.seed_prompt || "");
+    setSelectedLeadId(book.lead_id);
+    setThemePrompt(book.theme_prompt || "");
+    setStylePrompt(book.style_prompt || "");
     setImages(book.structure || []);
     setSelectedImageId(book.structure?.[0]?.id || null);
     setSaveStatus(`Loaded book: ${new Date(book.updated_at).toLocaleString()}`);
   };
+
+  const handleDeleteVersion = (imageIndex: number, versionId: string) => {
+    setImages((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== imageIndex) return item;
+        const remainingVersions = item.versions.filter((v) => v.id !== versionId);
+        let newActiveId = item.activeVersionId;
+        if (newActiveId === versionId) {
+          // Fallback to latest remaining version
+          newActiveId = remainingVersions[remainingVersions.length - 1]?.id ?? undefined;
+        }
+        return {
+          ...item,
+          versions: remainingVersions,
+          activeVersionId: newActiveId,
+        };
+      })
+    );
+  };
+
 
 
   const companyOptions = useMemo(() => {
@@ -213,10 +237,11 @@ export default function ColoringBooksPage() {
       setPromptStatus("Select or type an organization first.");
       return;
     }
-    if (!seedPrompt.trim()) {
-      setPromptStatus("Add a seed instruction to generate prompts.");
+    if (!themePrompt.trim()) {
+      setPromptStatus("Add a theme instruction to generate prompts.");
       return;
     }
+
     setGeneratingPrompts(true);
     setPromptStatus(null);
     setImages([]);
@@ -226,9 +251,11 @@ export default function ColoringBooksPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          seedPrompt,
+          themePrompt,
           organization,
         }),
+
+
       });
       const payload = (await res.json()) as PromptResponse;
       if (!res.ok) {
@@ -280,9 +307,11 @@ export default function ColoringBooksPage() {
       body: JSON.stringify({
         bookId,
         prompt: item.prompt,
+        stylePrompt,
         organization,
         index,
       }),
+
     });
 
 
@@ -443,9 +472,11 @@ export default function ColoringBooksPage() {
           id: bookId,
           organization,
           leadId: selectedLeadId,
-          seedPrompt,
+          themePrompt,
+          stylePrompt,
           structure: images,
         }),
+
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || "Failed to save book.");
@@ -461,9 +492,11 @@ export default function ColoringBooksPage() {
   const handleNewBook = () => {
     setBookId(globalThis.crypto?.randomUUID?.() || `book-${Date.now()}`);
     setImages([]);
-    setSeedPrompt("");
+    setThemePrompt("");
+    setStylePrompt("");
     setSaveStatus("Started a new book.");
   };
+
 
   const handleExportPdf = async () => {
     setPdfStatus(null);
@@ -645,7 +678,7 @@ export default function ColoringBooksPage() {
             <div className="space-y-4">
               <div>
                 <h2 className="text-sm font-semibold text-slate-700">
-                  Seed prompt
+                  Theme prompt
                 </h2>
                 <p className="text-xs text-slate-500">
                   Provide a starter instruction and we will auto-generate 24
@@ -653,11 +686,26 @@ export default function ColoringBooksPage() {
                 </p>
               </div>
               <textarea
-                value={seedPrompt}
-                onChange={(event) => setSeedPrompt(event.target.value)}
+                value={themePrompt}
+                onChange={(event) => setThemePrompt(event.target.value)}
                 placeholder="Example: Friendly animals playing football in a cozy town"
-                className="min-h-[140px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+                className="min-h-[100px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
               />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-700">
+                  Style prompt (Global)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  This style description is added to the end of every image prompt.
+                </p>
+              </div>
+              <textarea
+                value={stylePrompt}
+                onChange={(event) => setStylePrompt(event.target.value)}
+                placeholder="Example: Thick black outlines, watercolor style..."
+                className="min-h-[80px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+              />
+
               <button
                 type="button"
                 onClick={() => void handleGeneratePrompts()}
@@ -880,10 +928,11 @@ export default function ColoringBooksPage() {
                                       )
                                     );
                                   }}
-                                  className={`relative flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition ${isActive
+                                  className={`relative group flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition ${isActive
                                     ? "border-slate-500 ring-2 ring-slate-300"
                                     : "border-slate-200 hover:border-slate-300"
                                     }`}
+
                                 >
                                   <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-50">
                                     <img
@@ -905,7 +954,21 @@ export default function ColoringBooksPage() {
                                   <div className="text-[9px] text-slate-400">
                                     Attempt {versionIndex + 1}
                                   </div>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (confirm("Delete this version?")) {
+                                        handleDeleteVersion(selectedIndex, version.id);
+                                      }
+                                    }}
+                                    className="absolute -right-1 -top-1 hidden h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] text-white hover:bg-red-600 group-hover:flex"
+                                    title="Delete this version"
+                                  >
+                                    ×
+                                  </button>
                                 </button>
+
                               );
                             })}
                           </div>

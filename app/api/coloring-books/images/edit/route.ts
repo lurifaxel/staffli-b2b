@@ -1,0 +1,141 @@
+import { NextResponse } from "next/server";
+import { GoogleGenAI } from "@google/genai";
+import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
+import { isMockMode } from "@/app/lib/mockMode";
+
+// Best model for image Editing (Nano Banana Pro)
+const EDIT_MODEL = "gemini-3-pro-image-preview";
+
+export async function POST(req: Request) {
+    try {
+        const body = await req.json().catch(() => null);
+        const bookId = typeof body?.bookId === "string" ? body.bookId : "";
+        const prompt = typeof body?.prompt === "string" ? body.prompt : "";
+        const baseStoragePath = typeof body?.baseStoragePath === "string" ? body.baseStoragePath : "";
+        const index = Number(body?.index);
+
+        if (!bookId || !prompt || !baseStoragePath || Number.isNaN(index)) {
+            return NextResponse.json(
+                { error: "Missing required fields for image editing." },
+                { status: 400 }
+            );
+        }
+
+        if (isMockMode()) {
+            return NextResponse.json({
+                imageUrl: "https://via.placeholder.com/1024?text=Edited+Image+Mock",
+                storagePath: `mock/coloring-books/${bookId}/image-${index}/edited-${Date.now()}.png`,
+                createdAt: new Date().toISOString(),
+                prompt: `[Edited] ${prompt}`,
+                model: EDIT_MODEL,
+            });
+        }
+
+        const supabase = getSupabaseAdmin();
+        if (!supabase) {
+            return NextResponse.json({ error: "Supabase not configured." }, { status: 500 });
+        }
+
+        const geminiKey = process.env.GEMINI_API_KEY;
+        if (!geminiKey) {
+            return NextResponse.json({ error: "Missing GEMINI_API_KEY." }, { status: 500 });
+        }
+
+        // 1. Fetch base image from Supabase
+        const { data: imageBlob, error: downloadError } = await supabase.storage
+            .from("files")
+            .download(baseStoragePath);
+
+        if (downloadError || !imageBlob) {
+            return NextResponse.json(
+                { error: `Failed to download base image: ${downloadError?.message || "Not found"}` },
+                { status: 500 }
+            );
+        }
+
+        const arrayBuffer = await imageBlob.arrayBuffer();
+        const base64Image = Buffer.from(arrayBuffer).toString("base64");
+
+        // 2. Call AI for editing
+        const ai = new GoogleGenAI({
+            apiKey: geminiKey,
+            apiVersion: "v1beta",
+        });
+
+        console.log(`[Edit] Calling ${EDIT_MODEL} with edit prompt: "${prompt}"`);
+
+        // Using any to bypass SDK type limitations for the preview model
+        const result = (await ai.models.generateContent({
+            model: EDIT_MODEL,
+            contents: [
+                {
+                    role: "user",
+                    parts: [
+                        { inlineData: { data: base64Image, mimeType: "image/png" } },
+                        { text: `Edit this coloring book page according to these instructions: ${prompt}. Maintain the black and white line art style. No shading, no grey, bold outlines.` }
+                    ]
+                }
+            ],
+            config: {
+                // @ts-ignore
+                responseModalities: ["TEXT", "IMAGE"],
+            }
+        })) as any;
+
+        const parts = result.candidates?.[0]?.content?.parts;
+        const imagePart = parts?.find((p: any) => p.inlineData);
+
+        if (!imagePart || !imagePart.inlineData?.data) {
+            console.error("No image returned from editing model. Response:", JSON.stringify(result, null, 2));
+            return NextResponse.json(
+                { error: "Image editing failed. No image returned. The model might have prioritized a text response or filtered the image." },
+                { status: 500 }
+            );
+        }
+
+        const editedImageBytes = imagePart.inlineData.data;
+
+        // 3. Upload to Supabase
+        const bytes = Buffer.from(editedImageBytes, "base64");
+        const blob = new Blob([bytes], { type: "image/png" });
+        const createdAt = new Date().toISOString();
+        const storagePath = `coloring-books/${bookId}/image-${index}/${Date.now()}-${EDIT_MODEL}.png`;
+
+        const { error: uploadError } = await supabase.storage
+            .from("files")
+            .upload(storagePath, blob, {
+                contentType: "image/png",
+                upsert: true,
+            });
+
+        if (uploadError) {
+            return NextResponse.json({ error: uploadError.message }, { status: 500 });
+        }
+
+        const { data: signedUrlData, error: signedUrlError } = await supabase.storage
+            .from("files")
+            .createSignedUrl(storagePath, 60 * 60 * 24 * 365); // 1 year
+
+        if (signedUrlError || !signedUrlData) {
+            return NextResponse.json(
+                { error: "Failed to generate signed URL." },
+                { status: 500 }
+            );
+        }
+
+        return NextResponse.json({
+            imageUrl: signedUrlData.signedUrl,
+            storagePath,
+            createdAt,
+            prompt: `[Edit: ${prompt}]`,
+            model: EDIT_MODEL,
+        });
+
+    } catch (error) {
+        console.error("Image editing error:", error);
+        return NextResponse.json(
+            { error: error instanceof Error ? error.message : String(error) },
+            { status: 500 }
+        );
+    }
+}

@@ -4,7 +4,8 @@ import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
 import { isMockMode } from "@/app/lib/mockMode";
 
 // stable image generation model
-const IMAGE_MODEL = "imagen-4.0-fast-generate-001";
+const IMAGE_MODEL = "imagen-4.0-ultra-generate-001";
+
 
 type ImageResponse = {
 

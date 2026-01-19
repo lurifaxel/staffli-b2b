@@ -745,7 +745,8 @@ export default function ColoringBooksPage() {
                   value={themePrompt}
                   onChange={(event) => setThemePrompt(event.target.value)}
                   placeholder="Example: Friendly animals playing football in a cozy town"
-                  className="min-h-[100px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+                  className="min-h-[100px] rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 leading-6 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+
                 />
                 <div>
                   <h2 className="text-sm font-semibold text-slate-700">
@@ -759,7 +760,8 @@ export default function ColoringBooksPage() {
                   value={stylePrompt}
                   onChange={(event) => setStylePrompt(event.target.value)}
                   placeholder="Example: Thick black outlines, watercolor style..."
-                  className="min-h-[80px] rounded border border-slate-300 px-3 py-2 text-sm leading-6"
+                  className="min-h-[80px] rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 leading-6 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+
                 />
 
                 <button
@@ -828,11 +830,18 @@ export default function ColoringBooksPage() {
                         >
                           <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white relative">
                             {activeVersion ? (
-                              <img
-                                src={activeVersion.url}
-                                alt={`Preview ${index + 1}`}
-                                className="h-full w-full object-cover"
-                              />
+                              <div className="relative h-full w-full">
+                                <img
+                                  src={activeVersion.url}
+                                  alt={`Preview ${index + 1}`}
+                                  className="h-full w-full object-cover"
+                                />
+                                {(currentlyGeneratingIndex === index || regeneratingIndex === index) && (
+                                  <div className="absolute inset-0 flex items-center justify-center bg-white/50 backdrop-blur-[1px] animate-in fade-in duration-200">
+                                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-slate-500" />
+                                  </div>
+                                )}
+                              </div>
                             ) : currentlyGeneratingIndex === index || regeneratingIndex === index ? (
                               <div className="flex items-center justify-center w-full h-full bg-slate-50">
                                 <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-slate-500" />
@@ -842,6 +851,7 @@ export default function ColoringBooksPage() {
                                 Empty
                               </span>
                             )}
+
                           </div>
 
                           <div className="flex-1">
@@ -885,11 +895,21 @@ export default function ColoringBooksPage() {
                         </div>
                         <div className="mt-3 aspect-square w-full overflow-hidden rounded border border-slate-200 bg-white relative">
                           {activeVersion ? (
-                            <img
-                              src={activeVersion.url}
-                              alt={`Coloring page ${selectedIndex + 1}`}
-                              className="h-full w-full object-cover"
-                            />
+                            <div className="relative h-full w-full">
+                              <img
+                                src={activeVersion.url}
+                                alt={`Coloring page ${selectedIndex + 1}`}
+                                className="h-full w-full object-cover"
+                              />
+                              {(regeneratingIndex === selectedIndex || currentlyGeneratingIndex === selectedIndex) && (
+                                <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/60 backdrop-blur-[2px] animate-in fade-in duration-300">
+                                  <span className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-slate-600" />
+                                  <span className="mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                                    {isEditing ? "Editing..." : "Regenerating..."}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
                           ) : regeneratingIndex === selectedIndex || currentlyGeneratingIndex === selectedIndex ? (
                             <div className="flex flex-col items-center justify-center w-full h-full bg-slate-50 gap-2">
                               <span className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-slate-600" />
@@ -900,6 +920,7 @@ export default function ColoringBooksPage() {
                               No image yet
                             </div>
                           )}
+
                         </div>
 
                         <label className="mt-3 grid gap-1 text-xs text-slate-600">
@@ -933,10 +954,18 @@ export default function ColoringBooksPage() {
                             type="button"
                             onClick={() => setEditModalOpen(true)}
                             disabled={generatingImages || regeneratingIndex !== null || !activeVersion}
-                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50"
+                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50 flex items-center gap-1"
                           >
-                            Edit
+                            {isEditing && regeneratingIndex === selectedIndex ? (
+                              <>
+                                <span className="h-2 w-2 animate-spin rounded-full border border-slate-300 border-t-slate-600" />
+                                Editing...
+                              </>
+                            ) : (
+                              "Edit"
+                            )}
                           </button>
+
 
 
                           <label className="cursor-pointer rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50">
@@ -1131,7 +1160,8 @@ export default function ColoringBooksPage() {
                   }
                 }}
                 placeholder="e.g., Add a smiling sun in the corner, make the lines thicker..."
-                className="mt-4 min-h-[120px] w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm focus:border-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                className="mt-4 min-h-[120px] w-full rounded-lg border border-slate-300 bg-slate-50 p-3 text-sm text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+
               />
               <div className="mt-6 flex items-center justify-end gap-3 text-xs">
                 <button
@@ -1145,10 +1175,16 @@ export default function ColoringBooksPage() {
                   type="button"
                   onClick={() => void handleEditSubmit()}
                   disabled={!editPrompt.trim() || isEditing}
-                  className="rounded-lg bg-slate-900 px-6 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                  className="rounded-lg bg-slate-900 px-6 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-50 flex items-center gap-2 transition-all"
                 >
-                  {isEditing ? "Applying edit..." : "Apply Edit"}
+                  {isEditing && (
+                    <span className="h-3 w-3 animate-spin rounded-full border-2 border-slate-400 border-t-white" />
+                  )}
+                  <span className={isEditing ? "animate-pulse" : ""}>
+                    {isEditing ? "Applying edit..." : "Apply Edit"}
+                  </span>
                 </button>
+
               </div>
             </div>
           </div>

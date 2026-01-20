@@ -28,6 +28,8 @@ type ImageVersion = {
   model: string;
 };
 
+type ImageProvider = "gemini" | "openai";
+
 type BookImage = {
   id: string;
   prompt: string;
@@ -107,6 +109,7 @@ export default function ColoringBooksPage() {
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [supabasePdfUrl, setSupabasePdfUrl] = useState<string | null>(null);
+  const [imageProvider, setImageProvider] = useState<ImageProvider>("gemini");
   const [bookId, setBookId] = useState(() =>
     globalThis.crypto?.randomUUID?.() || `book-${Date.now()}`
   );
@@ -312,6 +315,7 @@ export default function ColoringBooksPage() {
         stylePrompt,
         organization,
         index,
+        provider: imageProvider,
       }),
 
     });
@@ -786,17 +790,32 @@ export default function ColoringBooksPage() {
                   Image generation
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Generate square images with nano banana. Drag cards to reorder.
+                  Generate square images with Gemini or OpenAI. Drag cards to reorder.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleGenerateAllImages()}
-                disabled={generatingImages || images.length !== PROMPT_COUNT}
-                className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 disabled:opacity-50"
-              >
-                {generatingImages ? "Generating images..." : "Generate 24 images"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-xs text-slate-600">
+                  Provider
+                  <select
+                    value={imageProvider}
+                    onChange={(event) =>
+                      setImageProvider(event.target.value as ImageProvider)
+                    }
+                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+                  >
+                    <option value="gemini">Gemini</option>
+                    <option value="openai">OpenAI</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateAllImages()}
+                  disabled={generatingImages || images.length !== PROMPT_COUNT}
+                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 disabled:opacity-50"
+                >
+                  {generatingImages ? "Generating images..." : "Generate 24 images"}
+                </button>
+              </div>
             </div>
             {imageStatus ? (
               <p className="mt-2 text-xs text-slate-500">{imageStatus}</p>
@@ -1192,7 +1211,4 @@ export default function ColoringBooksPage() {
     </>
   );
 }
-
-
-
 

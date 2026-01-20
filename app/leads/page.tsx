@@ -43,6 +43,8 @@ type LeadImage = {
   created_at: string;
 };
 
+type ImageProvider = "gemini" | "openai";
+
 type SortKey =
   | "name"
   | "role"
@@ -126,6 +128,7 @@ export default function LeadsPage() {
   const [loadingLeadImage, setLoadingLeadImage] = useState(false);
   const [generatingLeadImage, setGeneratingLeadImage] = useState(false);
   const [leadImageStatus, setLeadImageStatus] = useState<string | null>(null);
+  const [leadImageProvider, setLeadImageProvider] = useState<ImageProvider>("gemini");
   const [sortConfig, setSortConfig] = useState<SortConfig>({
     key: "created_at",
     direction: "desc",
@@ -257,7 +260,10 @@ export default function LeadsPage() {
       const res = await fetch("/api/lead-images", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leadId: composerLead.id }),
+        body: JSON.stringify({
+          leadId: composerLead.id,
+          provider: leadImageProvider,
+        }),
       });
       const payload = await res.json();
       if (!res.ok) {
@@ -769,14 +775,29 @@ export default function LeadsPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-                            Lead image (nano banana)
+                            Lead image
                           </div>
                           <p className="mt-1 text-xs text-slate-500">
                             Generera en kvadratisk målarboksframsida och spara den
                             i Supabase.
                           </p>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="flex items-center gap-2 text-xs text-slate-600">
+                            Provider
+                            <select
+                              value={leadImageProvider}
+                              onChange={(event) =>
+                                setLeadImageProvider(
+                                  event.target.value as ImageProvider
+                                )
+                              }
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+                            >
+                              <option value="gemini">Gemini</option>
+                              <option value="openai">OpenAI</option>
+                            </select>
+                          </label>
                           <button
                             type="button"
                             onClick={handleGenerateLeadImage}

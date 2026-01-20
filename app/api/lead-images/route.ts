@@ -6,7 +6,10 @@ import { findMockLead } from "@/app/lib/mockLeads";
 
 // gemini-2.5-flash-image
 // gemini-3-pro-image-preview
-const IMAGE_MODEL = "gemini-3-pro-image-preview";
+const GEMINI_IMAGE_MODEL = "gemini-3-pro-image-preview";
+const OPENAI_IMAGE_MODEL = "gpt-image-1";
+
+type ImageProvider = "gemini" | "openai";
 
 type LeadImageRecord = {
   id: number;
@@ -28,6 +31,9 @@ let mockImageId = 1;
 
 const buildPrompt = (clubName: string) =>
   `Skapa framsidan till en målarbok för barn åt ${clubName}. Den ska ha fina färger i stilen cute and comfy. Fyrkantig aspect ratio.`;
+
+const getProvider = (value: unknown): ImageProvider =>
+  value === "openai" ? "openai" : "gemini";
 
 const createMockImageDataUrl = (clubName: string) => {
   const safeClubName = clubName.replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -99,10 +105,14 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const leadId = Number(body?.leadId);
+  const provider = getProvider(body?.provider);
 
   if (!leadId || Number.isNaN(leadId)) {
     return NextResponse.json({ error: "Missing lead id." }, { status: 400 });
   }
+
+  const selectedModel =
+    provider === "openai" ? OPENAI_IMAGE_MODEL : GEMINI_IMAGE_MODEL;
 
   if (isMockMode()) {
     const lead = findMockLead(leadId);
@@ -117,8 +127,8 @@ export async function POST(req: Request) {
       club_name: clubName,
       prompt,
       image_url: createMockImageDataUrl(clubName),
-      storage_path: `mock/lead-images/${leadId}/${Date.now()}-${IMAGE_MODEL}.svg`,
-      model: IMAGE_MODEL,
+      storage_path: `mock/lead-images/${leadId}/${Date.now()}-${selectedModel}.svg`,
+      model: selectedModel,
       created_at: new Date().toISOString(),
     };
     mockLeadImages = [record, ...mockLeadImages];
@@ -143,31 +153,70 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Lead not found." }, { status: 404 });
   }
 
-  const geminiKey = process.env.GEMINI_API_KEY;
-  if (!geminiKey) {
-    return NextResponse.json(
-      { error: "Missing GEMINI_API_KEY." },
-      { status: 500 }
-    );
-  }
-
   const clubName = lead.company?.trim() || "Okänd klubb";
   const prompt = buildPrompt(clubName);
+  let imageBytes: string | null = null;
 
-  const ai = new GoogleGenAI({
-    apiKey: geminiKey,
-  });
+  if (provider === "openai") {
+    const openaiKey = process.env.OPENAI_API_KEY;
+    if (!openaiKey) {
+      return NextResponse.json(
+        { error: "Missing OPENAI_API_KEY." },
+        { status: 500 }
+      );
+    }
 
-  const imageResponse = await ai.models.generateImages({
-    model: IMAGE_MODEL,
-    prompt,
-    config: {
-      numberOfImages: 1,
-    },
-  });
+    const openaiResponse = await fetch(
+      "https://api.openai.com/v1/images/generations",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${openaiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: OPENAI_IMAGE_MODEL,
+          prompt,
+          size: "1024x1024",
+          response_format: "b64_json",
+        }),
+      }
+    );
 
-  const imageBytes =
-    imageResponse.generatedImages?.[0]?.image?.imageBytes ?? null;
+    if (!openaiResponse.ok) {
+      const errorText = await openaiResponse.text();
+      console.error("OpenAI image generation failed:", errorText);
+      return NextResponse.json(
+        { error: "Image generation failed." },
+        { status: 500 }
+      );
+    }
+
+    const openaiPayload = await openaiResponse.json();
+    imageBytes = openaiPayload?.data?.[0]?.b64_json ?? null;
+  } else {
+    const geminiKey = process.env.GEMINI_API_KEY;
+    if (!geminiKey) {
+      return NextResponse.json(
+        { error: "Missing GEMINI_API_KEY." },
+        { status: 500 }
+      );
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey: geminiKey,
+    });
+
+    const imageResponse = await ai.models.generateImages({
+      model: GEMINI_IMAGE_MODEL,
+      prompt,
+      config: {
+        numberOfImages: 1,
+      },
+    });
+
+    imageBytes = imageResponse.generatedImages?.[0]?.image?.imageBytes ?? null;
+  }
 
   if (!imageBytes) {
     return NextResponse.json(
@@ -178,7 +227,7 @@ export async function POST(req: Request) {
 
   const bytes = Buffer.from(imageBytes, "base64");
   const blob = new Blob([bytes], { type: "image/png" });
-  const storagePath = `lead-images/${leadId}/${Date.now()}-${IMAGE_MODEL}.png`;
+  const storagePath = `lead-images/${leadId}/${Date.now()}-${selectedModel}.png`;
 
   const { error: uploadError } = await supabase.storage
     .from("files")
@@ -212,7 +261,7 @@ export async function POST(req: Request) {
       prompt,
       image_url: imageUrl,
       storage_path: storagePath,
-      model: IMAGE_MODEL,
+      model: selectedModel,
     })
     .select(
       "id,lead_id,club_name,prompt,image_url,storage_path,model,created_at"

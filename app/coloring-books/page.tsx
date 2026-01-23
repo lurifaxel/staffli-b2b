@@ -415,6 +415,7 @@ export default function ColoringBooksPage() {
           index: selectedIndex,
           prompt: editPrompt,
           baseStoragePath: activeVersion.storagePath,
+          provider: imageProvider,
         }),
       });
 

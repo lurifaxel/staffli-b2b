@@ -4,7 +4,10 @@ import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
 import { isMockMode } from "@/app/lib/mockMode";
 
 // stable image generation model
-const IMAGE_MODEL = "imagen-4.0-ultra-generate-001";
+const GEMINI_IMAGE_MODEL = "imagen-4.0-ultra-generate-001";
+const OPENAI_IMAGE_MODEL = "gpt-image-1.5";
+
+type ImageProvider = "gemini" | "openai";
 
 
 type ImageResponse = {
@@ -23,6 +26,9 @@ const buildImagePrompt = (prompt: string, stylePrompt?: string) => {
   const suffix = " Simplified line art, thick black outlines, white background, no shading, no gray, high contrast. Professional minimalist clean lines. Square aspect ratio.";
   return `${base}${style}${suffix}`;
 };
+
+const getProvider = (value: unknown): ImageProvider =>
+  value === "openai" ? "openai" : "gemini";
 
 
 
@@ -53,6 +59,7 @@ export async function POST(req: Request) {
     const organization =
       typeof body?.organization === "string" ? body.organization : "";
     const index = Number(body?.index);
+    const provider = getProvider(body?.provider);
 
 
     if (!bookId || !prompt || Number.isNaN(index)) {
@@ -62,15 +69,18 @@ export async function POST(req: Request) {
       );
     }
 
+    const selectedModel =
+      provider === "openai" ? OPENAI_IMAGE_MODEL : GEMINI_IMAGE_MODEL;
+
     if (isMockMode()) {
       const createdAt = new Date().toISOString();
-      const storagePath = `mock/coloring-books/${bookId}/image-${index}/${Date.now()}-${IMAGE_MODEL}.svg`;
+      const storagePath = `mock/coloring-books/${bookId}/image-${index}/${Date.now()}-${selectedModel}.svg`;
       return NextResponse.json({
         imageUrl: createMockImageDataUrl(prompt),
         storagePath,
         createdAt,
         prompt,
-        model: IMAGE_MODEL,
+        model: selectedModel,
       });
     }
 
@@ -82,36 +92,72 @@ export async function POST(req: Request) {
       );
     }
 
-    const geminiKey = process.env.GEMINI_API_KEY;
-    if (!geminiKey) {
-      return NextResponse.json(
-        { error: "Missing GEMINI_API_KEY." },
-        { status: 500 }
+    const promptText = buildImagePrompt(prompt, stylePrompt);
+    let imageBytes: string | null = null;
+
+    if (provider === "openai") {
+      const openaiKey = process.env.OPENAI_API_KEY;
+      if (!openaiKey) {
+        return NextResponse.json(
+          { error: "Missing OPENAI_API_KEY." },
+          { status: 500 }
+        );
+      }
+
+      const openaiResponse = await fetch(
+        "https://api.openai.com/v1/images/generations",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${openaiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: OPENAI_IMAGE_MODEL,
+            prompt: promptText,
+            size: "1024x1024"
+          }),
+        }
       );
+
+      if (!openaiResponse.ok) {
+        const errorText = await openaiResponse.text();
+        console.error("OpenAI image generation failed. Status:", openaiResponse.status, "Error:", errorText);
+        return NextResponse.json(
+          { error: `OpenAI failed: ${errorText}` },
+          { status: 500 }
+        );
+      }
+
+      const openaiPayload = await openaiResponse.json();
+      imageBytes = openaiPayload?.data?.[0]?.b64_json ?? null;
+    } else {
+      const geminiKey = process.env.GEMINI_API_KEY;
+      if (!geminiKey) {
+        return NextResponse.json(
+          { error: "Missing GEMINI_API_KEY." },
+          { status: 500 }
+        );
+      }
+
+      const ai = new GoogleGenAI({
+        apiKey: geminiKey,
+        apiVersion: "v1beta",
+      });
+
+      const imageResponse = await ai.models.generateImages({
+        model: GEMINI_IMAGE_MODEL,
+        prompt: promptText,
+        config: {
+          numberOfImages: 1,
+        },
+      });
+
+      imageBytes = imageResponse.generatedImages?.[0]?.image?.imageBytes ?? null;
     }
 
-    const ai = new GoogleGenAI({
-      apiKey: geminiKey,
-      apiVersion: "v1beta",
-    });
-
-    const imageResponse = await ai.models.generateImages({
-      model: IMAGE_MODEL,
-      prompt: buildImagePrompt(prompt, stylePrompt),
-      config: {
-        numberOfImages: 1,
-      },
-    });
-
-
-
-
-
-    const imageBytes =
-      imageResponse.generatedImages?.[0]?.image?.imageBytes ?? null;
-
     if (!imageBytes) {
-      console.error("Image generation failed. Response:", JSON.stringify(imageResponse, null, 2));
+      console.error("Image generation failed.");
       return NextResponse.json(
         { error: "Image generation failed." },
         { status: 500 }
@@ -121,7 +167,7 @@ export async function POST(req: Request) {
     const bytes = Buffer.from(imageBytes, "base64");
     const blob = new Blob([bytes], { type: "image/png" });
     const createdAt = new Date().toISOString();
-    const storagePath = `coloring-books/${bookId}/image-${index}/${Date.now()}-${IMAGE_MODEL}.png`;
+    const storagePath = `coloring-books/${bookId}/image-${index}/${Date.now()}-${selectedModel}.png`;
 
     const { error: uploadError } = await supabase.storage
       .from("files")
@@ -150,7 +196,7 @@ export async function POST(req: Request) {
       storagePath,
       createdAt,
       prompt,
-      model: IMAGE_MODEL,
+      model: selectedModel,
     } satisfies ImageResponse);
 
   } catch (error) {
@@ -161,7 +207,3 @@ export async function POST(req: Request) {
     );
   }
 }
-
-
-
-

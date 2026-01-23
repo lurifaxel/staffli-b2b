@@ -20,6 +20,9 @@ export default function Home() {
             <Link className="hover:text-slate-900" href="/research">
               Research
             </Link>
+            <Link className="hover:text-slate-900" href="/organizations">
+              Organizations
+            </Link>
             <Link className="hover:text-slate-900" href="/coloring-books">
               Coloring books
             </Link>
@@ -53,6 +56,17 @@ export default function Home() {
             </h2>
             <p className="mt-2 text-sm text-slate-600">
               Run Tavily research prompts and store high-confidence leads.
+            </p>
+          </Link>
+          <Link
+            href="/organizations"
+            className="group rounded-lg border border-slate-200 bg-white p-6 transition hover:border-slate-300"
+          >
+            <h2 className="text-base font-semibold text-slate-900 group-hover:text-slate-700">
+              Organizations
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Capture club context and fan motifs for every lead company.
             </p>
           </Link>
           <Link

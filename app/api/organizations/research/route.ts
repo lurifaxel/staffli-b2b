@@ -1,0 +1,201 @@
+import { NextResponse } from "next/server";
+import { tavily } from "@tavily/core";
+import { GoogleGenAI } from "@google/genai";
+import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
+import {
+  DEFAULT_ORGANIZATION_PROMPT,
+  applyOrganizationPrompt,
+  buildOrganizationSearchQuery,
+} from "@/app/lib/organizationResearch";
+import { isMockMode } from "@/app/lib/mockMode";
+
+type LeadSource = {
+  title: string;
+  url: string;
+};
+
+type OrganizationResearch = {
+  name: string;
+  description: string;
+  fanMotifs: string;
+  sources: LeadSource[];
+  updatedAt: string;
+};
+
+type OrganizationResearchResponse = {
+  organization: OrganizationResearch;
+  query: string;
+  prompt: string;
+  responseTimeMs: number;
+};
+
+function safeJsonParse(text: string) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(text.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json().catch(() => null);
+    const organization =
+      typeof body?.organization === "string" ? body.organization.trim() : "";
+
+    if (!organization) {
+      return NextResponse.json(
+        { error: "Missing organization name." },
+        { status: 400 }
+      );
+    }
+
+    if (isMockMode()) {
+      const updatedAt = new Date().toISOString();
+      const payload: OrganizationResearchResponse = {
+        organization: {
+          name: organization,
+          description: `Mock profile for ${organization}.`,
+          fanMotifs: "Club colors, mascots, and signature chants.",
+          sources: [],
+          updatedAt,
+        },
+        query: buildOrganizationSearchQuery(
+          DEFAULT_ORGANIZATION_PROMPT,
+          organization
+        ),
+        prompt: DEFAULT_ORGANIZATION_PROMPT,
+        responseTimeMs: 0,
+      };
+      return NextResponse.json(payload);
+    }
+
+    const tavilyKey = process.env.TAVILY_API_KEY;
+    const geminiKey = process.env.GEMINI_API_KEY;
+
+    if (!tavilyKey || !geminiKey) {
+      return NextResponse.json(
+        { error: "Missing TAVILY_API_KEY or GEMINI_API_KEY." },
+        { status: 500 }
+      );
+    }
+
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      return NextResponse.json(
+        { error: "Supabase is not configured." },
+        { status: 500 }
+      );
+    }
+
+    const { data: promptRow } = await supabase
+      .from("organization_research_settings")
+      .select("prompt")
+      .eq("id", 1)
+      .maybeSingle();
+
+    const promptTemplate = promptRow?.prompt?.trim() || DEFAULT_ORGANIZATION_PROMPT;
+    const query = buildOrganizationSearchQuery(promptTemplate, organization);
+
+    const tvly = tavily({ apiKey: tavilyKey });
+    const search = await tvly.search(query, {
+      searchDepth: "advanced",
+      maxResults: 6,
+      includeAnswer: true,
+      includeRawContent: "text",
+    });
+
+    const sources: LeadSource[] = (search.results || []).map((result) => ({
+      title: result.title,
+      url: result.url,
+    }));
+
+    const context = (search.results || [])
+      .map(
+        (result, index) =>
+          `${index + 1}. ${result.title}\n${result.url}\n${
+            result.content || ""
+          }\n`
+      )
+      .join("\n");
+
+    const aiPrompt = `You are a research assistant compiling organization insights for sales outreach.
+Return JSON only with this shape:
+{
+  "description": string,
+  "fan_motifs": string
+}
+
+Rules:
+- Keep the description to 1-2 sentences.
+- Summarize special motifs, rituals, or themes fans of the club may enjoy.
+- Only use details supported by the sources.
+
+Request:
+${applyOrganizationPrompt(promptTemplate, organization)}
+
+Sources:
+${context}`.trim();
+
+    const ai = new GoogleGenAI({
+      apiKey: geminiKey,
+      apiVersion: "v1beta",
+    });
+
+    const result = await ai.models.generateContent({
+      model: "gemini-3-flash-preview",
+      contents: aiPrompt,
+      config: {
+        responseMimeType: "application/json",
+        temperature: 0.2,
+      },
+    });
+
+    const responseText = result.text ?? "";
+    const parsed = safeJsonParse(responseText);
+    const description =
+      typeof parsed?.description === "string" ? parsed.description.trim() : "";
+    const fanMotifs =
+      typeof parsed?.fan_motifs === "string" ? parsed.fan_motifs.trim() : "";
+
+    const updatedAt = new Date().toISOString();
+    const { error } = await supabase.from("organizations").upsert({
+      name: organization,
+      description: description || null,
+      fan_motifs: fanMotifs || null,
+      sources,
+      updated_at: updatedAt,
+    });
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    const payload: OrganizationResearchResponse = {
+      organization: {
+        name: organization,
+        description,
+        fanMotifs,
+        sources,
+        updatedAt,
+      },
+      query,
+      prompt: promptTemplate,
+      responseTimeMs: search?.responseTime ?? 0,
+    };
+
+    return NextResponse.json(payload);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unexpected error.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

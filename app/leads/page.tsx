@@ -414,6 +414,9 @@ export default function LeadsPage() {
             <Link className="hover:text-slate-900" href="/research">
               Research
             </Link>
+            <Link className="hover:text-slate-900" href="/organizations">
+              Organizations
+            </Link>
             <Link className="hover:text-slate-900" href="/coloring-books">
               Coloring books
             </Link>

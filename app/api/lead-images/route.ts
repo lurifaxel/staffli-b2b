@@ -7,7 +7,7 @@ import { findMockLead } from "@/app/lib/mockLeads";
 // gemini-2.5-flash-image
 // gemini-3-pro-image-preview
 const GEMINI_IMAGE_MODEL = "gemini-3-pro-image-preview";
-const OPENAI_IMAGE_MODEL = "gpt-image-1";
+const OPENAI_IMAGE_MODEL = "gpt-image-1.5";
 
 type ImageProvider = "gemini" | "openai";
 
@@ -177,8 +177,7 @@ export async function POST(req: Request) {
         body: JSON.stringify({
           model: OPENAI_IMAGE_MODEL,
           prompt,
-          size: "1024x1024",
-          response_format: "b64_json",
+          size: "1024x1024"
         }),
       }
     );

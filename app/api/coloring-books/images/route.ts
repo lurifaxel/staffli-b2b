@@ -5,7 +5,7 @@ import { isMockMode } from "@/app/lib/mockMode";
 
 // stable image generation model
 const GEMINI_IMAGE_MODEL = "imagen-4.0-ultra-generate-001";
-const OPENAI_IMAGE_MODEL = "gpt-image-1";
+const OPENAI_IMAGE_MODEL = "gpt-image-1.5";
 
 type ImageProvider = "gemini" | "openai";
 
@@ -115,17 +115,16 @@ export async function POST(req: Request) {
           body: JSON.stringify({
             model: OPENAI_IMAGE_MODEL,
             prompt: promptText,
-            size: "1024x1024",
-            response_format: "b64_json",
+            size: "1024x1024"
           }),
         }
       );
 
       if (!openaiResponse.ok) {
         const errorText = await openaiResponse.text();
-        console.error("OpenAI image generation failed:", errorText);
+        console.error("OpenAI image generation failed. Status:", openaiResponse.status, "Error:", errorText);
         return NextResponse.json(
-          { error: "Image generation failed." },
+          { error: `OpenAI failed: ${errorText}` },
           { status: 500 }
         );
       }

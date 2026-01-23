@@ -5,6 +5,7 @@ import { isMockMode } from "@/app/lib/mockMode";
 
 // Best model for image Editing (Nano Banana Pro)
 const EDIT_MODEL = "gemini-3-pro-image-preview";
+const OPENAI_IMAGE_MODEL = "gpt-image-1.5";
 
 export async function POST(req: Request) {
     try {
@@ -12,6 +13,7 @@ export async function POST(req: Request) {
         const bookId = typeof body?.bookId === "string" ? body.bookId : "";
         const prompt = typeof body?.prompt === "string" ? body.prompt : "";
         const baseStoragePath = typeof body?.baseStoragePath === "string" ? body.baseStoragePath : "";
+        const provider = body?.provider === "openai" ? "openai" : "gemini";
         const index = Number(body?.index);
 
         if (!bookId || !prompt || !baseStoragePath || Number.isNaN(index)) {
@@ -34,6 +36,84 @@ export async function POST(req: Request) {
         const supabase = getSupabaseAdmin();
         if (!supabase) {
             return NextResponse.json({ error: "Supabase not configured." }, { status: 500 });
+        }
+
+        if (provider === "openai") {
+            const openaiKey = process.env.OPENAI_API_KEY;
+            if (!openaiKey) {
+                return NextResponse.json({ error: "Missing OPENAI_API_KEY." }, { status: 500 });
+            }
+
+            // 1. Fetch base image from Supabase
+            const { data: imageBlob, error: downloadError } = await supabase.storage
+                .from("files")
+                .download(baseStoragePath);
+
+            if (downloadError || !imageBlob) {
+                return NextResponse.json(
+                    { error: `Failed to download base image: ${downloadError?.message || "Not found"}` },
+                    { status: 500 }
+                );
+            }
+
+            const formData = new FormData();
+            formData.append("image", imageBlob, "image.png");
+            formData.append("prompt", `Edit this coloring book page: ${prompt}. Maintain black and white line art style.`);
+            formData.append("model", OPENAI_IMAGE_MODEL);
+
+            const openaiResponse = await fetch("https://api.openai.com/v1/images/edits", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${openaiKey}`,
+                },
+                body: formData,
+            });
+
+            if (!openaiResponse.ok) {
+                const errorText = await openaiResponse.text();
+                console.error("OpenAI image edit failed:", errorText);
+                return NextResponse.json({ error: "OpenAI image editing failed." }, { status: 500 });
+            }
+
+            const openaiPayload = await openaiResponse.json();
+            const editedImageBytes = openaiPayload?.data?.[0]?.b64_json;
+
+            if (!editedImageBytes) {
+                return NextResponse.json({ error: "No image returned from OpenAI." }, { status: 500 });
+            }
+
+            // 3. Upload to Supabase
+            const bytes = Buffer.from(editedImageBytes, "base64");
+            const blob = new Blob([bytes], { type: "image/png" });
+            const createdAt = new Date().toISOString();
+            const storagePath = `coloring-books/${bookId}/image-${index}/${Date.now()}-${OPENAI_IMAGE_MODEL}.png`;
+
+            const { error: uploadError } = await supabase.storage
+                .from("files")
+                .upload(storagePath, blob, {
+                    contentType: "image/png",
+                    upsert: true,
+                });
+
+            if (uploadError) {
+                return NextResponse.json({ error: uploadError.message }, { status: 500 });
+            }
+
+            const { data: signedUrlData, error: signedUrlError } = await supabase.storage
+                .from("files")
+                .createSignedUrl(storagePath, 60 * 60 * 24 * 365);
+
+            if (signedUrlError || !signedUrlData) {
+                return NextResponse.json({ error: "Failed to generate signed URL." }, { status: 500 });
+            }
+
+            return NextResponse.json({
+                imageUrl: signedUrlData.signedUrl,
+                storagePath,
+                createdAt,
+                prompt: `[Edit: ${prompt}]`,
+                model: OPENAI_IMAGE_MODEL,
+            });
         }
 
         const geminiKey = process.env.GEMINI_API_KEY;

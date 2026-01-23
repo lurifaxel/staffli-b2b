@@ -14,7 +14,7 @@
     "@google/genai": "^1.35.0",
     "@supabase/supabase-js": "^2.90.1",
     "@tavily/core": "^0.6.4",
-    "imap-simple": "^5.1.0",
+    "imap-simple": "^1.6.3",
     "jspdf": "^4.0.0",
     "mailcomposer": "^4.0.2",
     "next": "16.1.1",

@@ -160,4 +160,69 @@ This project is optimized for [Vercel](https://vercel.com).
 
 ## Possible future improvements
 
-- 
+-
+
+### 🤖 Autonomous Agent Proposals
+
+To enable the app to perform research, generate images, and draft emails in the background (without you keeping the tab open), we need an asynchronous "worker" system. Since this is a serverless Next.js app, we cannot just run a background loop in the standard API routes.
+
+Here are two proposed architectures:
+
+#### Proposal A: The "Workflow Engine" Approach (Recommended)
+**Using [Inngest](https://www.inngest.com) or [Trigger.dev](https://trigger.dev)**
+
+These tools are designed specifically for Next.js to handle long-running, multi-step AI workflows.
+
+*   **How it works:**
+    1.  We define a "Workflow" function (e.g., `processPendingLead`) in your code.
+    2.  This function has steps: `step.run("Research", ...)` -> `step.run("Generate Image", ...)` -> `step.run("Draft Email", ...)`.
+    3.  We set up a Trigger (e.g., typical Cron `0 9 * * *` or event-based `lead.created`).
+    4.  The external service (Inngest/Trigger) wakes up your Next.js API route to run each step, handling timeouts, retries, and state automatically.
+*   **Pros:**
+    *   **Resilient:** specific steps (like unreliable AI calls) retry automatically without restarting the whole job.
+    *   **No Timeouts:** Can run workflows that take minutes or hours (impossible in standard Vercel functions).
+    *   **Free Tier:** Generous free tiers for individual developer usage.
+*   **Implementation Effort:** Medium. Requires installing an SDK and adding an API route.
+
+#### Proposal B: The "Database Cron" Approach
+**Using Vercel Cron + Supabase Status**
+
+*   **How it works:**
+    1.  Add a `status` column to the `leads` table (e.g., `PENDING_RESEARCH`, `READY_FOR_DRAFT`, `COMPLETED`).
+    2.  Create a standard Next.js API Route `/api/cron/process-leads`.
+    3.  Configure `vercel.json` to hit this route every 10-60 minutes.
+    4.  When hit, the route:
+        *   Fetches **one** unprocessed lead.
+        *   Runs the research/image/draft logic.
+        *   Updates the lead status.
+    5.  If the request takes too long (>10s on Vercel Hobby), it might time out.
+*   **Pros:**
+    *   **Zero new vendors:** Uses existing Vercel and Supabase infrastructure.
+    *   **Simple:** Just a standard API route.
+*   **Cons:**
+    *   **Fragile:** If the AI is slow, the function times out and the job fails.
+    *   **Harder to debug:** If it fails in the middle of a step (e.g., after image gen but before save), you might end up with orphan files.
+
+#### Proposal C: The "Serverless Cloud" Approach
+**Using [Modal](https://modal.com)**
+
+Since you have experience with Modal, this is a very strong option, especially if you want to run heavy Python-based AI models or keep the heavy lifting completely out of the Next.js/Vercel serverless lifecycle.
+
+*   **How it works:**
+    1.  You write a Modal script (Python or Node) that defines functions for `research_lead`, `generate_image`, etc.
+    2.  You deploy this to Modal.
+    3.  **Triggering:**
+        *   **Option 1 (API):** Next.js calls a Modal web endpoint via `fetch()` to start a job.
+        *   **Option 2 (Cron):** Modal has its own built-in Cron scheduler (e.g., `@app.function(schedule=modal.Cron("0 9 * * *"))`). This function wakes up, checks Supabase for pending leads, and processes them.
+    4.  The Modal function runs the entire workflow (Tavily -> Gemini -> Image Gen) and updates Supabase directly.
+*   **Pros:**
+    *   **Extremely Powerful:** run arbitrary code (including Headless Browsers like Playwright for research that APIs can't reach).
+    *   **No Timeouts:** Functions can run for 15 minutes or more.
+    *   **Isolation:** Keeping the heavy "agent" logic separate from the "dashboard" UI logic is widely considered a best practice.
+*   **Cons:**
+    *   **Separate Codebase:** You likely need a folder (e.g., `/modal`) or a separate repo, potentially introducing Python if you prefer their Python SDK.
+    *   **Complexity:** Managing a second deployment target.
+
+### Suggestion for "Assistant" feel:
+Regardless of the backend choice, you can add a simple "Chat/Command" interface (using Vercel AI SDK) that lets you type: *"Find 5 leads in the Swedish Construction industry"*—this would write rows to Supabase, which then triggers the background workflow (or calls the Modal endpoint).
+ 

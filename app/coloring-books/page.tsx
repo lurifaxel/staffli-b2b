@@ -100,6 +100,8 @@ export default function ColoringBooksPage() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editPrompt, setEditPrompt] = useState("");
+  const [editBaseVersionId, setEditBaseVersionId] = useState<string | null>(null);
+  const [editReferenceVersionId, setEditReferenceVersionId] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [describingImage, setDescribingImage] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -430,11 +432,17 @@ export default function ColoringBooksPage() {
     const item = images[selectedIndex];
     if (!item) return;
 
-    const activeVersion = item.versions.find((v) => v.id === item.activeVersionId);
-    if (!activeVersion) {
+    const baseVersion =
+      item.versions.find((v) => v.id === editBaseVersionId) ||
+      item.versions.find((v) => v.id === item.activeVersionId);
+    if (!baseVersion) {
       setImageStatus("Generate an image first before editing.");
       return;
     }
+    const referenceVersion =
+      editReferenceVersionId && editReferenceVersionId !== baseVersion.id
+        ? item.versions.find((v) => v.id === editReferenceVersionId)
+        : undefined;
 
     setIsEditing(true);
     setImageStatus(null);
@@ -449,7 +457,8 @@ export default function ColoringBooksPage() {
           bookId,
           index: selectedIndex,
           prompt: editPrompt,
-          baseStoragePath: activeVersion.storagePath,
+          baseStoragePath: baseVersion.storagePath,
+          referenceStoragePath: referenceVersion?.storagePath,
           provider: imageProvider,
         }),
       });
@@ -470,6 +479,8 @@ export default function ColoringBooksPage() {
 
       setImageStatus(`Edited version created for page ${selectedIndex + 1}.`);
       setEditPrompt("");
+      setEditBaseVersionId(null);
+      setEditReferenceVersionId(null);
     } catch (err) {
       setImageStatus(err instanceof Error ? err.message : "Edit failed.");
     } finally {
@@ -577,6 +588,19 @@ export default function ColoringBooksPage() {
     const index = images.findIndex((item) => item.id === selectedImageId);
     return index >= 0 ? index : 0;
   }, [images, selectedImageId]);
+
+  const openEditModal = () => {
+    const item = images[selectedIndex];
+    if (!item) {
+      return;
+    }
+    const baseVersion =
+      item.versions.find((version) => version.id === item.activeVersionId) ||
+      item.versions[0];
+    setEditBaseVersionId(baseVersion?.id ?? null);
+    setEditReferenceVersionId(null);
+    setEditModalOpen(true);
+  };
 
   const handleSaveBook = async () => {
     if (!organization.trim()) {
@@ -1196,7 +1220,7 @@ export default function ColoringBooksPage() {
 
                           <button
                             type="button"
-                            onClick={() => setEditModalOpen(true)}
+                            onClick={() => openEditModal()}
                             disabled={generatingImages || regeneratingIndex !== null || !activeVersion}
                             className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50 flex items-center gap-1"
                           >
@@ -1444,8 +1468,63 @@ export default function ColoringBooksPage() {
             <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
               <h2 className="text-lg font-semibold text-slate-800">Edit Image</h2>
               <p className="text-sm text-slate-500 mt-1">
-                Describe the changes you want to make to this page.
+                Describe the changes you want to make to this page. You can refer to the selected base image and optional reference image in your prompt.
               </p>
+              <div className="mt-4 grid gap-3 text-xs text-slate-600">
+                {(() => {
+                  const versions = images[selectedIndex]?.versions ?? [];
+                  const versionsWithIndex = versions.map((version, index) => ({
+                    version,
+                    index,
+                  }));
+                  return (
+                    <>
+                <label className="grid gap-1">
+                  Base Image
+                  <select
+                    value={editBaseVersionId ?? ""}
+                    onChange={(event) => {
+                      const nextBaseId = event.target.value || null;
+                      setEditBaseVersionId(nextBaseId);
+                      if (nextBaseId && nextBaseId === editReferenceVersionId) {
+                        setEditReferenceVersionId(null);
+                      }
+                    }}
+                    className="rounded border border-slate-300 bg-white px-2 py-2 text-xs text-slate-700"
+                  >
+                    <option value="" disabled>
+                      Select a base image
+                    </option>
+                    {versionsWithIndex.map(({ version, index }) => (
+                      <option key={version.id} value={version.id}>
+                        Attempt {index + 1} • {new Date(version.createdAt).toLocaleString()}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-1">
+                  Reference Image (optional)
+                  <select
+                    value={editReferenceVersionId ?? ""}
+                    onChange={(event) =>
+                      setEditReferenceVersionId(event.target.value || null)
+                    }
+                    className="rounded border border-slate-300 bg-white px-2 py-2 text-xs text-slate-700"
+                  >
+                    <option value="">None</option>
+                    {versionsWithIndex
+                      .filter(({ version }) => version.id !== editBaseVersionId)
+                      .map(({ version, index }) => (
+                        <option key={version.id} value={version.id}>
+                          Attempt {index + 1} • {new Date(version.createdAt).toLocaleString()}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                    </>
+                  );
+                })()}
+              </div>
               <textarea
                 autoFocus
                 value={editPrompt}

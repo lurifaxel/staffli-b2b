@@ -58,7 +58,7 @@ export async function POST(req: Request) {
 
             const formData = new FormData();
             formData.append("image", imageBlob, "image.png");
-            formData.append("prompt", `Edit this coloring book page: ${prompt}. Maintain black and white line art style.`);
+            formData.append("prompt", `Redigera den här målarbokssidan: ${prompt}. Behåll stilen med svartvit linjekonst.`);
             formData.append("model", OPENAI_IMAGE_MODEL);
 
             const openaiResponse = await fetch("https://api.openai.com/v1/images/edits", {
@@ -152,7 +152,7 @@ export async function POST(req: Request) {
                     role: "user",
                     parts: [
                         { inlineData: { data: base64Image, mimeType: "image/png" } },
-                        { text: `Edit this coloring book page according to these instructions: ${prompt}. Maintain the black and white line art style. No shading, no grey, bold outlines.` }
+                        { text: `Redigera den här målarbokssidan enligt dessa instruktioner: ${prompt}. Behåll stilen med svartvit linjekonst. Inga skuggor, ingen gråskala, tydliga konturer.` }
                     ]
                 }
             ],

@@ -85,8 +85,8 @@ export default function ColoringBooksPage() {
   const [leadError, setLeadError] = useState<string | null>(null);
   const [organization, setOrganization] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
-  const [themePrompt, setThemePrompt] = useState("A soccer team playing in expected and unexpected places.");
-  const [stylePrompt, setStylePrompt] = useState("The style is cute and comfy, black-and-white line art, no blocks of color or grey shades.");
+  const [themePrompt, setThemePrompt] = useState("Ett fotbollslag som spelar på förväntade och oväntade platser.");
+  const [stylePrompt, setStylePrompt] = useState("Stilen är söt och mysig, svartvit linjekonst, inga färgblock eller gråskalor.");
 
   const [images, setImages] = useState<BookImage[]>([]);
   const [promptStatus, setPromptStatus] = useState<string | null>(null);
@@ -101,6 +101,7 @@ export default function ColoringBooksPage() {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editPrompt, setEditPrompt] = useState("");
   const [isEditing, setIsEditing] = useState(false);
+  const [describingImage, setDescribingImage] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingPreviewPdf, setExportingPreviewPdf] = useState(false);
 
@@ -113,12 +114,43 @@ export default function ColoringBooksPage() {
   const [downloadFilename, setDownloadFilename] = useState<string | null>(null);
   const [supabasePdfUrl, setSupabasePdfUrl] = useState<string | null>(null);
   const [imageProvider, setImageProvider] = useState<ImageProvider>("gemini");
-  const [bookId, setBookId] = useState(() =>
-    globalThis.crypto?.randomUUID?.() || `book-${Date.now()}`
-  );
+  const [bookId, setBookId] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const params = new URLSearchParams(window.location.search);
+    return (
+      params.get("id") ||
+      localStorage.getItem("lastWorkedOnBookId") ||
+      globalThis.crypto?.randomUUID?.() ||
+      `book-${Date.now()}`
+    );
+  });
 
   const [existingBooks, setExistingBooks] = useState<any[]>([]);
   const [loadingBooks, setLoadingBooks] = useState(false);
+
+  // Save last worked on book ID
+  useEffect(() => {
+    if (bookId) {
+      localStorage.setItem("lastWorkedOnBookId", bookId);
+    }
+  }, [bookId]);
+
+  // Auto-load last worked on book or from URL param
+  useEffect(() => {
+    const loadInitialBook = async () => {
+      if (!bookId) return;
+      try {
+        const res = await fetch(`/api/coloring-books?id=${bookId}`);
+        const payload = await res.json();
+        if (res.ok && payload.books?.length > 0) {
+          handleSelectBook(payload.books[0]);
+        }
+      } catch (err) {
+        console.error("Failed to load initial book", err);
+      }
+    };
+    void loadInitialBook();
+  }, []); // Only on mount
 
 
   useEffect(() => {
@@ -489,6 +521,33 @@ export default function ColoringBooksPage() {
       setImageStatus(err instanceof Error ? err.message : "Upload failed.");
     } finally {
       setUploadingImage(false);
+    }
+  };
+
+  const handleDescribeImage = async (index: number) => {
+    const item = images[index];
+    const activeVersion = item?.versions.find(v => v.id === item.activeVersionId);
+    if (!activeVersion) return;
+
+    setDescribingImage(true);
+    setImageStatus(null);
+    try {
+      const res = await fetch("/api/coloring-books/images/describe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl: activeVersion.url }),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || "Failed to describe image.");
+
+      if (payload.prompt) {
+        handlePromptChange(index, payload.prompt);
+        setImageStatus("Prompt updated from image content.");
+      }
+    } catch (err) {
+      setImageStatus(err instanceof Error ? err.message : "Describe failed.");
+    } finally {
+      setDescribingImage(false);
     }
   };
 
@@ -1112,6 +1171,23 @@ export default function ColoringBooksPage() {
                           </button>
 
 
+
+                          <button
+                            type="button"
+                            onClick={() => void handleDescribeImage(selectedIndex)}
+                            disabled={generatingImages || regeneratingIndex !== null || !activeVersion || describingImage}
+                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50 flex items-center gap-1"
+                            title="Describe the image to update the base prompt"
+                          >
+                            {describingImage ? (
+                              <>
+                                <span className="h-2 w-2 animate-spin rounded-full border border-slate-300 border-t-slate-600" />
+                                Analyzing...
+                              </>
+                            ) : (
+                              "Describe image"
+                            )}
+                          </button>
 
                           <label className="cursor-pointer rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50">
                             <input

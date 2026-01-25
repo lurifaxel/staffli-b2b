@@ -17,10 +17,10 @@ const safeJsonParse = (text: string) => {
 };
 
 const buildFallbackPrompts = (themePrompt: string, organization: string) => {
-  const base = themePrompt.trim() || "Playful animals and cozy scenes";
-  const orgNote = organization ? ` for ${organization}` : "";
+  const base = themePrompt.trim() || "Lekfulla djur och mysiga scener";
+  const orgNote = organization ? ` för ${organization}` : "";
   return Array.from({ length: PROMPT_COUNT }, (_, index) =>
-    `Page ${index + 1}: ${base}${orgNote}, square coloring book illustration.`
+    `Sida ${index + 1}: ${base}${orgNote}, fyrkantig målarboksillustration.`
   );
 };
 
@@ -61,6 +61,7 @@ Rules:
 - Every prompt must describe a square coloring book page.
 - Avoid text inside the artwork.
 - Make prompts kid-friendly and varied.
+- ALWAYS return prompts in Swedish.
 - Return JSON only: { "prompts": string[] }
 `;
 

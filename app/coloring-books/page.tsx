@@ -85,13 +85,14 @@ export default function ColoringBooksPage() {
   const [leadError, setLeadError] = useState<string | null>(null);
   const [organization, setOrganization] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
-  const [themePrompt, setThemePrompt] = useState("A soccer team playing in expected and unexpected places.");
-  const [stylePrompt, setStylePrompt] = useState("The style is cute and comfy, black-and-white line art, no blocks of color or grey shades.");
+  const [themePrompt, setThemePrompt] = useState("Ett fotbollslag som spelar på förväntade och oväntade platser.");
+  const [stylePrompt, setStylePrompt] = useState("Stilen är söt och mysig, svartvit linjekonst, inga färgblock eller gråskalor.");
 
   const [images, setImages] = useState<BookImage[]>([]);
   const [promptStatus, setPromptStatus] = useState<string | null>(null);
   const [imageStatus, setImageStatus] = useState<string | null>(null);
   const [pdfStatus, setPdfStatus] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [generatingPrompts, setGeneratingPrompts] = useState(false);
   const [generatingImages, setGeneratingImages] = useState(false);
   const [regeneratingIndex, setRegeneratingIndex] = useState<number | null>(null);
@@ -100,7 +101,9 @@ export default function ColoringBooksPage() {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editPrompt, setEditPrompt] = useState("");
   const [isEditing, setIsEditing] = useState(false);
+  const [describingImage, setDescribingImage] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportingPreviewPdf, setExportingPreviewPdf] = useState(false);
 
   const [savingBook, setSavingBook] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
@@ -108,14 +111,46 @@ export default function ColoringBooksPage() {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [downloadFilename, setDownloadFilename] = useState<string | null>(null);
   const [supabasePdfUrl, setSupabasePdfUrl] = useState<string | null>(null);
   const [imageProvider, setImageProvider] = useState<ImageProvider>("gemini");
-  const [bookId, setBookId] = useState(() =>
-    globalThis.crypto?.randomUUID?.() || `book-${Date.now()}`
-  );
+  const [bookId, setBookId] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const params = new URLSearchParams(window.location.search);
+    return (
+      params.get("id") ||
+      localStorage.getItem("lastWorkedOnBookId") ||
+      globalThis.crypto?.randomUUID?.() ||
+      `book-${Date.now()}`
+    );
+  });
 
   const [existingBooks, setExistingBooks] = useState<any[]>([]);
   const [loadingBooks, setLoadingBooks] = useState(false);
+
+  // Save last worked on book ID
+  useEffect(() => {
+    if (bookId) {
+      localStorage.setItem("lastWorkedOnBookId", bookId);
+    }
+  }, [bookId]);
+
+  // Auto-load last worked on book or from URL param
+  useEffect(() => {
+    const loadInitialBook = async () => {
+      if (!bookId) return;
+      try {
+        const res = await fetch(`/api/coloring-books?id=${bookId}`);
+        const payload = await res.json();
+        if (res.ok && payload.books?.length > 0) {
+          handleSelectBook(payload.books[0]);
+        }
+      } catch (err) {
+        console.error("Failed to load initial book", err);
+      }
+    };
+    void loadInitialBook();
+  }, []); // Only on mount
 
 
   useEffect(() => {
@@ -489,6 +524,33 @@ export default function ColoringBooksPage() {
     }
   };
 
+  const handleDescribeImage = async (index: number) => {
+    const item = images[index];
+    const activeVersion = item?.versions.find(v => v.id === item.activeVersionId);
+    if (!activeVersion) return;
+
+    setDescribingImage(true);
+    setImageStatus(null);
+    try {
+      const res = await fetch("/api/coloring-books/images/describe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl: activeVersion.url }),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || "Failed to describe image.");
+
+      if (payload.prompt) {
+        handlePromptChange(index, payload.prompt);
+        setImageStatus("Prompt updated from image content.");
+      }
+    } catch (err) {
+      setImageStatus(err instanceof Error ? err.message : "Describe failed.");
+    } finally {
+      setDescribingImage(false);
+    }
+  };
+
 
   const handleDragStart = (index: number) => {
     setDragIndex(index);
@@ -557,20 +619,105 @@ export default function ColoringBooksPage() {
   };
 
 
-  const handleExportPdf = async () => {
+  const drawPromptOverlay = (doc: jsPDF, promptText: string, size: number) => {
+    const safeText = promptText.trim() || "Missing prompt.";
+    const boxWidth = size * 0.76;
+    const boxHeight = size * 0.32;
+    const boxX = (size - boxWidth) / 2;
+    const boxY = (size - boxHeight) / 2;
+    const padding = 28;
+    const maxWidth = boxWidth - padding * 2;
+    const maxHeight = boxHeight - padding * 2;
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(2);
+
+    // --- PDF OVERLAY STYLE SETTINGS ---
+    // Change this value (0.0 to 1.0) to adjust the transparency of the prompt box background
+    const boxOpacity = 0.75;
+    // ----------------------------------
+
+    // Apply transparency to the box fill
+    // Note: We use any here because GState types are sometimes missing in standard doc definitions
+    const gState = new (doc as any).GState({ opacity: boxOpacity });
+    doc.setGState(gState);
+
+    // Draw the box (F = fill, D = draw/border)
+    doc.rect(boxX, boxY, boxWidth, boxHeight, "FD");
+
+    // Reset opacity to 1.0 for the text and subsequent pages
+    doc.setGState(new (doc as any).GState({ opacity: 1.0 }));
+
+    doc.setTextColor(15, 23, 42);
+
+    let fontSize = 26;
+    doc.setFontSize(fontSize);
+    let lines = doc.splitTextToSize(safeText, maxWidth) as string[];
+    let lineHeight = fontSize * 1.2;
+    while (lines.length * lineHeight > maxHeight && fontSize > 12) {
+      fontSize -= 2;
+      doc.setFontSize(fontSize);
+      lines = doc.splitTextToSize(safeText, maxWidth) as string[];
+      lineHeight = fontSize * 1.2;
+    }
+
+    const maxLines = Math.max(1, Math.floor(maxHeight / lineHeight));
+    if (lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      const lastIndex = lines.length - 1;
+      lines[lastIndex] = `${lines[lastIndex].trim()}…`;
+    }
+
+    const totalHeight = lines.length * lineHeight;
+    const startY = boxY + (boxHeight - totalHeight) / 2 + fontSize * 0.35;
+    const centerX = size / 2;
+    doc.setFontSize(fontSize);
+    lines.forEach((line, lineIndex) => {
+      doc.text(line, centerX, startY + lineIndex * lineHeight, {
+        align: "center",
+      });
+    });
+  };
+
+  const handleExportPdf = async (mode: "final" | "preview") => {
     setPdfStatus(null);
     setSupabasePdfUrl(null);
     setDownloadUrl(null);
+    setDownloadFilename(null);
 
-    const pages = images.map((item) =>
-      item.versions.find((version) => version.id === item.activeVersionId)
-    );
-    if (pages.some((page) => !page)) {
-      setPdfStatus("Generate all images and select a version for each page.");
+    const pages = images.map((item) => ({
+      item,
+      page: item.versions.find((version) => version.id === item.activeVersionId),
+    }));
+
+    if (!images.length) {
+      setPdfStatus("No images to export. Generate some first.");
       return;
     }
 
-    setExportingPdf(true);
+    const completedPages = pages.filter(p => !!p.page);
+
+    if (mode === "final" && completedPages.length < PROMPT_COUNT) {
+      setPdfStatus(`Finish all ${PROMPT_COUNT} pages before exporting the final PDF.`);
+      return;
+    }
+
+    if (mode === "final" && completedPages.length === 0) {
+      setPdfStatus("No images selected. Generate and select at least one image version.");
+      return;
+    }
+
+    const exportPages = mode === "preview" ? pages : completedPages;
+
+    console.log(`Starting PDF export in ${mode} mode for ${exportPages.length} pages.`);
+
+    const isPreview = mode === "preview";
+    if (isPreview) {
+      setExportingPreviewPdf(true);
+    } else {
+      setExportingPdf(true);
+    }
     try {
       const size = 1024;
       const doc = new jsPDF({
@@ -579,22 +726,30 @@ export default function ColoringBooksPage() {
         format: [size, size],
       });
 
-      for (let index = 0; index < pages.length; index += 1) {
-        const page = pages[index];
-        if (!page) {
-          continue;
-        }
-        const imageRes = await fetch(page.url);
-        const imageBlob = await imageRes.blob();
-        const dataUrl =
-          imageBlob.type === "image/svg+xml"
-            ? await svgToPngDataUrl(await imageBlob.text())
-            : await blobToDataUrl(imageBlob);
+      for (let index = 0; index < exportPages.length; index += 1) {
+        const { page, item } = exportPages[index];
+
         if (index > 0) {
           doc.addPage([size, size], "portrait");
         }
-        doc.addImage(dataUrl, "PNG", 0, 0, size, size);
+
+        if (page) {
+          const imageRes = await fetch(page.url);
+          const imageBlob = await imageRes.blob();
+          const dataUrl =
+            imageBlob.type === "image/svg+xml"
+              ? await svgToPngDataUrl(await imageBlob.text())
+              : await blobToDataUrl(imageBlob);
+          doc.addImage(dataUrl, "PNG", 0, 0, size, size);
+        }
+
+        if (isPreview) {
+          console.log(`Drawing prompt overlay for page ${index + 1}`);
+          drawPromptOverlay(doc, item.prompt, size);
+        }
       }
+
+      console.log("PDF generation complete, preparing to upload...");
 
       const pdfBlob = doc.output("blob");
       const arrayBuffer = await pdfBlob.arrayBuffer();
@@ -620,11 +775,62 @@ export default function ColoringBooksPage() {
       const objectUrl = URL.createObjectURL(pdfBlob);
       setDownloadUrl(objectUrl);
       setSupabasePdfUrl(payload.publicUrl || null);
-      setPdfStatus("PDF created and stored in Supabase.");
+      setDownloadFilename(
+        isPreview
+          ? `coloring-book-${bookId}-preview.pdf`
+          : `coloring-book-${bookId}.pdf`
+      );
+      setPdfStatus(
+        isPreview
+          ? "Preview PDF created and stored in Supabase."
+          : "PDF created and stored in Supabase."
+      );
+      console.log("PDF export and upload successful.");
     } catch (err) {
+      console.error("PDF Export Error:", err);
       setPdfStatus(err instanceof Error ? err.message : "PDF export failed.");
     } finally {
-      setExportingPdf(false);
+      if (isPreview) {
+        setExportingPreviewPdf(false);
+      } else {
+        setExportingPdf(false);
+      }
+    }
+  };
+
+  const copyTextToClipboard = async (text: string) => {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const success = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    if (!success) {
+      throw new Error("Clipboard copy failed.");
+    }
+  };
+
+  const handleCopyPrompts = async () => {
+    setCopyStatus(null);
+    if (!images.length) {
+      setCopyStatus("Generate prompts first so there is something to copy.");
+      return;
+    }
+    const lines = images.map(
+      (item, index) => `- ${item.prompt?.trim() || `Page ${index + 1}`}`
+    );
+    try {
+      await copyTextToClipboard(lines.join("\n"));
+      setCopyStatus("Copied prompts to clipboard.");
+    } catch (err) {
+      setCopyStatus(err instanceof Error ? err.message : "Copy failed.");
     }
   };
 
@@ -715,10 +921,18 @@ export default function ColoringBooksPage() {
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Existing Books</h3>
                     <div className="space-y-2">
                       {existingBooks.map((book) => (
-                        <button
+                        <div
                           key={book.id}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => handleSelectBook(book)}
-                          className={`w-full text-left p-2 text-xs rounded border transition ${book.id === bookId ? 'border-slate-400 bg-white' : 'border-slate-200 hover:border-slate-300 bg-slate-50'}`}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              handleSelectBook(book);
+                            }
+                          }}
+                          className={`w-full text-left p-2 text-xs rounded border transition cursor-pointer ${book.id === bookId ? 'border-slate-400 bg-white' : 'border-slate-200 hover:border-slate-300 bg-slate-50'}`}
                         >
                           <div className="font-medium text-slate-700">
                             ID: {book.id.slice(0, 8)}...
@@ -726,7 +940,7 @@ export default function ColoringBooksPage() {
                           <div className="text-slate-400">
                             Updated: {new Date(book.updated_at).toLocaleDateString()}
                           </div>
-                        </button>
+                        </div>
                       ))}
                       <button
                         onClick={handleNewBook}
@@ -838,15 +1052,22 @@ export default function ColoringBooksPage() {
                       );
                       const isSelected = item.id === selectedImageId;
                       return (
-                        <button
+                        <div
                           key={item.id}
-                          type="button"
+                          role="button"
+                          tabIndex={0}
                           draggable
                           onDragStart={() => handleDragStart(index)}
                           onDragOver={(event) => event.preventDefault()}
                           onDrop={() => handleDrop(index)}
                           onClick={() => setSelectedImageId(item.id)}
-                          className={`flex w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition ${isSelected
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setSelectedImageId(item.id);
+                            }
+                          }}
+                          className={`flex w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition cursor-pointer ${isSelected
                             ? "border-slate-400 bg-white"
                             : "border-transparent bg-white/70 hover:border-slate-200"
                             }`}
@@ -887,7 +1108,7 @@ export default function ColoringBooksPage() {
                                 : "No attempts yet"}
                             </div>
                           </div>
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -991,6 +1212,23 @@ export default function ColoringBooksPage() {
 
 
 
+                          <button
+                            type="button"
+                            onClick={() => void handleDescribeImage(selectedIndex)}
+                            disabled={generatingImages || regeneratingIndex !== null || !activeVersion || describingImage}
+                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50 flex items-center gap-1"
+                            title="Describe the image to update the base prompt"
+                          >
+                            {describingImage ? (
+                              <>
+                                <span className="h-2 w-2 animate-spin rounded-full border border-slate-300 border-t-slate-600" />
+                                Analyzing...
+                              </>
+                            ) : (
+                              "Describe image"
+                            )}
+                          </button>
+
                           <label className="cursor-pointer rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50">
                             <input
                               type="file"
@@ -1031,9 +1269,10 @@ export default function ColoringBooksPage() {
                               {item.versions.map((version, versionIndex) => {
                                 const isActive = version.id === item.activeVersionId;
                                 return (
-                                  <button
+                                  <div
                                     key={version.id}
-                                    type="button"
+                                    role="button"
+                                    tabIndex={0}
                                     onClick={() => {
                                       setImages((prev) =>
                                         prev.map((entry, idx) =>
@@ -1046,11 +1285,25 @@ export default function ColoringBooksPage() {
                                         )
                                       );
                                     }}
-                                    className={`relative group flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition ${isActive
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" || e.key === " ") {
+                                        e.preventDefault();
+                                        setImages((prev) =>
+                                          prev.map((entry, idx) =>
+                                            idx === selectedIndex
+                                              ? {
+                                                ...entry,
+                                                activeVersionId: version.id,
+                                              }
+                                              : entry
+                                          )
+                                        );
+                                      }
+                                    }}
+                                    className={`relative group flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition cursor-pointer ${isActive
                                       ? "border-slate-500 ring-2 ring-slate-300"
                                       : "border-slate-200 hover:border-slate-300"
                                       }`}
-
                                   >
                                     <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-50">
                                       <img
@@ -1085,7 +1338,7 @@ export default function ColoringBooksPage() {
                                     >
                                       ×
                                     </button>
-                                  </button>
+                                  </div>
 
                                 );
                               })}
@@ -1125,16 +1378,36 @@ export default function ColoringBooksPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleExportPdf()}
-                  disabled={exportingPdf}
+                  onClick={() => void handleExportPdf("final")}
+                  disabled={exportingPdf || exportingPreviewPdf}
                   className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-xs text-white disabled:opacity-60"
                 >
                   {exportingPdf ? "Creating PDF..." : "Export PDF"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportPdf("preview")}
+                  disabled={exportingPdf || exportingPreviewPdf}
+                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700 disabled:opacity-60"
+                >
+                  {exportingPreviewPdf
+                    ? "Creating preview PDF..."
+                    : "Export Preview PDF"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPrompts()}
+                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700"
+                >
+                  Copy prompts
                 </button>
               </div>
             </div>
             {saveStatus ? (
               <p className="mt-2 text-xs text-slate-500 font-medium">{saveStatus}</p>
+            ) : null}
+            {copyStatus ? (
+              <p className="mt-1 text-xs text-slate-500">{copyStatus}</p>
             ) : null}
             {pdfStatus ? (
               <p className="mt-1 text-xs text-slate-500">{pdfStatus}</p>
@@ -1143,7 +1416,7 @@ export default function ColoringBooksPage() {
               {downloadUrl ? (
                 <a
                   href={downloadUrl}
-                  download={`coloring-book-${bookId}.pdf`}
+                  download={downloadFilename || `coloring-book-${bookId}.pdf`}
                   className="rounded border border-slate-300 bg-white px-3 py-2 text-slate-700"
                 >
                   Download PDF

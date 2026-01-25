@@ -650,6 +650,9 @@ export default function ColoringBooksPage() {
               <Link className="hover:text-slate-900" href="/research">
                 Research
               </Link>
+              <Link className="hover:text-slate-900" href="/organizations">
+                Organizations
+              </Link>
               <Link className="font-medium text-slate-900" href="/coloring-books">
                 Coloring books
               </Link>
@@ -1210,6 +1213,6 @@ export default function ColoringBooksPage() {
           </div>
         )}
     </>
+
   );
 }
-

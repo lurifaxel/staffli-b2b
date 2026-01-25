@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { DEFAULT_ORGANIZATION_PROMPT } from "@/app/lib/organizationResearch";
 
 type LeadSource = {
   title: string;
@@ -18,10 +19,6 @@ type Organization = {
 
 type OrganizationsResponse = {
   organizations: Organization[];
-};
-
-type PromptResponse = {
-  prompt: string;
 };
 
 type ResearchResponse = {
@@ -47,14 +44,27 @@ export default function OrganizationsPage() {
   const mockModeEnabled = process.env.NEXT_PUBLIC_MOCK_MODE === "true";
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [prompt, setPrompt] = useState("");
-  const [lastSavedPrompt, setLastSavedPrompt] = useState("");
   const [loading, setLoading] = useState(false);
-  const [loadingPrompt, setLoadingPrompt] = useState(false);
-  const [savingPrompt, setSavingPrompt] = useState(false);
-  const [promptStatus, setPromptStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [researchError, setResearchError] = useState<string | null>(null);
   const [researchingOrg, setResearchingOrg] = useState<string | null>(null);
+
+  // Load prompt from localStorage on mount
+  useEffect(() => {
+    const stored = localStorage.getItem("organizationResearchPrompt");
+    if (stored) {
+      setPrompt(stored);
+    } else {
+      setPrompt(DEFAULT_ORGANIZATION_PROMPT);
+    }
+  }, []);
+
+  // Save prompt to localStorage when it changes
+  useEffect(() => {
+    if (prompt) {
+      localStorage.setItem("organizationResearchPrompt", prompt);
+    }
+  }, [prompt]);
 
   const loadOrganizations = async () => {
     setLoading(true);
@@ -75,70 +85,9 @@ export default function OrganizationsPage() {
     }
   };
 
-  const loadPrompt = async () => {
-    setLoadingPrompt(true);
-    try {
-      const res = await fetch("/api/organizations/prompt");
-      const payload = (await res.json()) as PromptResponse & {
-        error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(payload?.error || "Failed to load prompt.");
-      }
-      const loadedPrompt = payload.prompt || "";
-      setPrompt(loadedPrompt);
-      setLastSavedPrompt(loadedPrompt);
-    } catch (err) {
-      setPromptStatus(err instanceof Error ? err.message : "Load failed.");
-    } finally {
-      setLoadingPrompt(false);
-    }
-  };
-
   useEffect(() => {
     void loadOrganizations();
-    void loadPrompt();
   }, []);
-
-  const savePrompt = async (nextPrompt: string) => {
-    setSavingPrompt(true);
-    setPromptStatus(null);
-    try {
-      const res = await fetch("/api/organizations/prompt", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: nextPrompt }),
-      });
-      const payload = (await res.json()) as PromptResponse & {
-        error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(payload?.error || "Failed to save prompt.");
-      }
-      const savedPrompt = payload.prompt || nextPrompt;
-      setPrompt(savedPrompt);
-      setLastSavedPrompt(savedPrompt);
-      setPromptStatus("Prompt saved.");
-    } catch (err) {
-      setPromptStatus(err instanceof Error ? err.message : "Save failed.");
-    } finally {
-      setSavingPrompt(false);
-    }
-  };
-
-  useEffect(() => {
-    if (loadingPrompt) {
-      return;
-    }
-    const trimmed = prompt.trim();
-    if (!trimmed || trimmed === lastSavedPrompt) {
-      return;
-    }
-    const timeout = window.setTimeout(() => {
-      void savePrompt(trimmed);
-    }, 800);
-    return () => window.clearTimeout(timeout);
-  }, [prompt, lastSavedPrompt, loadingPrompt]);
 
   const handleResearch = async (organization: string) => {
     if (!organization.trim()) {
@@ -150,7 +99,7 @@ export default function OrganizationsPage() {
       const res = await fetch("/api/organizations/research", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ organization }),
+        body: JSON.stringify({ organization, prompt }),
       });
       const payload = (await res.json()) as ResearchResponse & {
         error?: string;
@@ -219,27 +168,27 @@ export default function OrganizationsPage() {
               </h2>
               <p className="text-xs text-slate-500">
                 Customize the prompt used when researching each club or
-                organization.
+                organization. Changes are saved automatically to your browser.
               </p>
             </div>
-            <span className="text-xs text-slate-500">
-              {savingPrompt ? "Saving..." : "Auto-saving"}
-            </span>
+            <button
+              type="button"
+              onClick={() => setPrompt(DEFAULT_ORGANIZATION_PROMPT)}
+              className="text-xs font-medium text-slate-600 hover:text-slate-900"
+            >
+              Reset to default
+            </button>
           </div>
           <textarea
             className="mt-4 min-h-[120px] w-full resize-none rounded border border-slate-300 bg-white px-3 py-2 text-sm leading-6"
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
             placeholder="Add your organization research prompt."
-            disabled={loadingPrompt}
           />
           <p className="mt-2 text-xs text-slate-500">
             Tip: Use <span className="font-semibold">{"{{organization}}"}</span>{" "}
             to inject the organization name.
           </p>
-          {promptStatus ? (
-            <p className="mt-2 text-xs text-slate-500">{promptStatus}</p>
-          ) : null}
         </section>
 
         <section className="rounded-lg border border-slate-200 bg-white p-5">

@@ -632,7 +632,23 @@ export default function ColoringBooksPage() {
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(15, 23, 42);
     doc.setLineWidth(2);
+
+    // --- PDF OVERLAY STYLE SETTINGS ---
+    // Change this value (0.0 to 1.0) to adjust the transparency of the prompt box background
+    const boxOpacity = 0.75;
+    // ----------------------------------
+
+    // Apply transparency to the box fill
+    // Note: We use any here because GState types are sometimes missing in standard doc definitions
+    const gState = new (doc as any).GState({ opacity: boxOpacity });
+    doc.setGState(gState);
+
+    // Draw the box (F = fill, D = draw/border)
     doc.rect(boxX, boxY, boxWidth, boxHeight, "FD");
+
+    // Reset opacity to 1.0 for the text and subsequent pages
+    doc.setGState(new (doc as any).GState({ opacity: 1.0 }));
+
     doc.setTextColor(15, 23, 42);
 
     let fontSize = 26;

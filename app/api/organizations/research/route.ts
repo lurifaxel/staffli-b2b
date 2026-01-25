@@ -51,6 +51,10 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => null);
     const organization =
       typeof body?.organization === "string" ? body.organization.trim() : "";
+    const customPrompt =
+      typeof body?.prompt === "string" && body.prompt.trim()
+        ? body.prompt.trim()
+        : DEFAULT_ORGANIZATION_PROMPT;
 
     if (!organization) {
       return NextResponse.json(
@@ -69,11 +73,8 @@ export async function POST(req: Request) {
           sources: [],
           updatedAt,
         },
-        query: buildOrganizationSearchQuery(
-          DEFAULT_ORGANIZATION_PROMPT,
-          organization
-        ),
-        prompt: DEFAULT_ORGANIZATION_PROMPT,
+        query: buildOrganizationSearchQuery(customPrompt, organization),
+        prompt: customPrompt,
         responseTimeMs: 0,
       };
       return NextResponse.json(payload);
@@ -97,14 +98,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { data: promptRow } = await supabase
-      .from("organization_research_settings")
-      .select("prompt")
-      .eq("id", 1)
-      .maybeSingle();
-
-    const promptTemplate = promptRow?.prompt?.trim() || DEFAULT_ORGANIZATION_PROMPT;
-    const query = buildOrganizationSearchQuery(promptTemplate, organization);
+    const query = buildOrganizationSearchQuery(customPrompt, organization);
 
     const tvly = tavily({ apiKey: tavilyKey });
     const search = await tvly.search(query, {
@@ -122,8 +116,7 @@ export async function POST(req: Request) {
     const context = (search.results || [])
       .map(
         (result, index) =>
-          `${index + 1}. ${result.title}\n${result.url}\n${
-            result.content || ""
+          `${index + 1}. ${result.title}\n${result.url}\n${result.content || ""
           }\n`
       )
       .join("\n");
@@ -141,7 +134,7 @@ Rules:
 - Only use details supported by the sources.
 
 Request:
-${applyOrganizationPrompt(promptTemplate, organization)}
+${applyOrganizationPrompt(customPrompt, organization)}
 
 Sources:
 ${context}`.trim();
@@ -168,13 +161,16 @@ ${context}`.trim();
       typeof parsed?.fan_motifs === "string" ? parsed.fan_motifs.trim() : "";
 
     const updatedAt = new Date().toISOString();
-    const { error } = await supabase.from("organizations").upsert({
-      name: organization,
-      description: description || null,
-      fan_motifs: fanMotifs || null,
-      sources,
-      updated_at: updatedAt,
-    });
+    const { error } = await supabase.from("organizations").upsert(
+      {
+        name: organization,
+        description: description || null,
+        fan_motifs: fanMotifs || null,
+        sources,
+        updated_at: updatedAt,
+      },
+      { onConflict: "name" }
+    );
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
@@ -189,12 +185,13 @@ ${context}`.trim();
         updatedAt,
       },
       query,
-      prompt: promptTemplate,
+      prompt: customPrompt,
       responseTimeMs: search?.responseTime ?? 0,
     };
 
     return NextResponse.json(payload);
   } catch (err) {
+    console.error("Organization research error:", err);
     const message = err instanceof Error ? err.message : "Unexpected error.";
     return NextResponse.json({ error: message }, { status: 500 });
   }

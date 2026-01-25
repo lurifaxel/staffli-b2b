@@ -1,7 +1,11 @@
 export const ORGANIZATION_PROMPT_PLACEHOLDER = "{{organization}}";
 
 export const DEFAULT_ORGANIZATION_PROMPT =
-  "Provide a short description and context of the club, and highlight any special motifs fans of the club may enjoy.\nOrganization: {{organization}}";
+  `Provide a short description and context of the club, and highlight any special motifs fans of the club may enjoy.
+
+Research the club's existing merchandise for any topics or motifs children might enjoy. If the club has any mascots, call them out specifically and describe them in detail.
+
+Organization: {{organization}}`;
 
 export const applyOrganizationPrompt = (
   template: string | null | undefined,
@@ -21,6 +25,6 @@ export const applyOrganizationPrompt = (
 };
 
 export const buildOrganizationSearchQuery = (
-  template: string | null | undefined,
+  _template: string | null | undefined,
   organization: string
-) => applyOrganizationPrompt(template, organization).replace(/\s+/g, " ").trim();
+) => `${organization} club description context motifs mascots merchandise`.trim();

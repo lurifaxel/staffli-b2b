@@ -674,10 +674,27 @@ export default function ColoringBooksPage() {
       item,
       page: item.versions.find((version) => version.id === item.activeVersionId),
     }));
-    if (pages.some(({ page }) => !page)) {
-      setPdfStatus("Generate all images and select a version for each page.");
+
+    if (!images.length) {
+      setPdfStatus("No images to export. Generate some first.");
       return;
     }
+
+    const completedPages = pages.filter(p => !!p.page);
+
+    if (mode === "final" && completedPages.length < PROMPT_COUNT) {
+      setPdfStatus(`Finish all ${PROMPT_COUNT} pages before exporting the final PDF.`);
+      return;
+    }
+
+    if (mode === "final" && completedPages.length === 0) {
+      setPdfStatus("No images selected. Generate and select at least one image version.");
+      return;
+    }
+
+    const exportPages = mode === "preview" ? pages : completedPages;
+
+    console.log(`Starting PDF export in ${mode} mode for ${exportPages.length} pages.`);
 
     const isPreview = mode === "preview";
     if (isPreview) {
@@ -693,25 +710,30 @@ export default function ColoringBooksPage() {
         format: [size, size],
       });
 
-      for (let index = 0; index < pages.length; index += 1) {
-        const { page, item } = pages[index];
-        if (!page) {
-          continue;
-        }
-        const imageRes = await fetch(page.url);
-        const imageBlob = await imageRes.blob();
-        const dataUrl =
-          imageBlob.type === "image/svg+xml"
-            ? await svgToPngDataUrl(await imageBlob.text())
-            : await blobToDataUrl(imageBlob);
+      for (let index = 0; index < exportPages.length; index += 1) {
+        const { page, item } = exportPages[index];
+
         if (index > 0) {
           doc.addPage([size, size], "portrait");
         }
-        doc.addImage(dataUrl, "PNG", 0, 0, size, size);
+
+        if (page) {
+          const imageRes = await fetch(page.url);
+          const imageBlob = await imageRes.blob();
+          const dataUrl =
+            imageBlob.type === "image/svg+xml"
+              ? await svgToPngDataUrl(await imageBlob.text())
+              : await blobToDataUrl(imageBlob);
+          doc.addImage(dataUrl, "PNG", 0, 0, size, size);
+        }
+
         if (isPreview) {
+          console.log(`Drawing prompt overlay for page ${index + 1}`);
           drawPromptOverlay(doc, item.prompt, size);
         }
       }
+
+      console.log("PDF generation complete, preparing to upload...");
 
       const pdfBlob = doc.output("blob");
       const arrayBuffer = await pdfBlob.arrayBuffer();
@@ -747,7 +769,9 @@ export default function ColoringBooksPage() {
           ? "Preview PDF created and stored in Supabase."
           : "PDF created and stored in Supabase."
       );
+      console.log("PDF export and upload successful.");
     } catch (err) {
+      console.error("PDF Export Error:", err);
       setPdfStatus(err instanceof Error ? err.message : "PDF export failed.");
     } finally {
       if (isPreview) {

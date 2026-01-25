@@ -7,6 +7,8 @@ export async function GET(req: Request) {
     const organization = searchParams.get("organization");
     const leadId = searchParams.get("leadId");
 
+    const id = searchParams.get("id");
+
     if (isMockMode()) {
         return NextResponse.json({ books: [] });
     }
@@ -18,7 +20,9 @@ export async function GET(req: Request) {
 
     let query = supabase.from("coloring_books").select("*");
 
-    if (leadId) {
+    if (id) {
+        query = query.eq("id", id);
+    } else if (leadId) {
         query = query.eq("lead_id", leadId);
     } else if (organization) {
         query = query.eq("organization", organization);

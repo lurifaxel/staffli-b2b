@@ -21,8 +21,8 @@ type ImageResponse = {
 };
 
 const buildImagePrompt = (prompt: string, stylePrompt?: string) => {
-  const base = `Coloring book page: ${prompt}.`;
-  const style = stylePrompt ? ` Style: ${stylePrompt}.` : "";
+  const base = `Målarbokssida: ${prompt}.`;
+  const style = stylePrompt ? ` Stil: ${stylePrompt}.` : "";
   const suffix = " Simplified line art, thick black outlines, white background, no shading, no gray, high contrast. Professional minimalist clean lines. Square aspect ratio.";
   return `${base}${style}${suffix}`;
 };

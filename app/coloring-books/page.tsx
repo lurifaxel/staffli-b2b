@@ -92,6 +92,7 @@ export default function ColoringBooksPage() {
   const [promptStatus, setPromptStatus] = useState<string | null>(null);
   const [imageStatus, setImageStatus] = useState<string | null>(null);
   const [pdfStatus, setPdfStatus] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [generatingPrompts, setGeneratingPrompts] = useState(false);
   const [generatingImages, setGeneratingImages] = useState(false);
   const [regeneratingIndex, setRegeneratingIndex] = useState<number | null>(null);
@@ -101,6 +102,7 @@ export default function ColoringBooksPage() {
   const [editPrompt, setEditPrompt] = useState("");
   const [isEditing, setIsEditing] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportingPreviewPdf, setExportingPreviewPdf] = useState(false);
 
   const [savingBook, setSavingBook] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
@@ -108,6 +110,7 @@ export default function ColoringBooksPage() {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [downloadFilename, setDownloadFilename] = useState<string | null>(null);
   const [supabasePdfUrl, setSupabasePdfUrl] = useState<string | null>(null);
   const [imageProvider, setImageProvider] = useState<ImageProvider>("gemini");
   const [bookId, setBookId] = useState(() =>
@@ -557,20 +560,72 @@ export default function ColoringBooksPage() {
   };
 
 
-  const handleExportPdf = async () => {
+  const drawPromptOverlay = (doc: jsPDF, promptText: string, size: number) => {
+    const safeText = promptText.trim() || "Missing prompt.";
+    const boxWidth = size * 0.76;
+    const boxHeight = size * 0.32;
+    const boxX = (size - boxWidth) / 2;
+    const boxY = (size - boxHeight) / 2;
+    const padding = 28;
+    const maxWidth = boxWidth - padding * 2;
+    const maxHeight = boxHeight - padding * 2;
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(2);
+    doc.rect(boxX, boxY, boxWidth, boxHeight, "FD");
+    doc.setTextColor(15, 23, 42);
+
+    let fontSize = 26;
+    doc.setFontSize(fontSize);
+    let lines = doc.splitTextToSize(safeText, maxWidth) as string[];
+    let lineHeight = fontSize * 1.2;
+    while (lines.length * lineHeight > maxHeight && fontSize > 12) {
+      fontSize -= 2;
+      doc.setFontSize(fontSize);
+      lines = doc.splitTextToSize(safeText, maxWidth) as string[];
+      lineHeight = fontSize * 1.2;
+    }
+
+    const maxLines = Math.max(1, Math.floor(maxHeight / lineHeight));
+    if (lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      const lastIndex = lines.length - 1;
+      lines[lastIndex] = `${lines[lastIndex].trim()}…`;
+    }
+
+    const totalHeight = lines.length * lineHeight;
+    const startY = boxY + (boxHeight - totalHeight) / 2 + fontSize * 0.35;
+    const centerX = size / 2;
+    doc.setFontSize(fontSize);
+    lines.forEach((line, lineIndex) => {
+      doc.text(line, centerX, startY + lineIndex * lineHeight, {
+        align: "center",
+      });
+    });
+  };
+
+  const handleExportPdf = async (mode: "final" | "preview") => {
     setPdfStatus(null);
     setSupabasePdfUrl(null);
     setDownloadUrl(null);
+    setDownloadFilename(null);
 
-    const pages = images.map((item) =>
-      item.versions.find((version) => version.id === item.activeVersionId)
-    );
-    if (pages.some((page) => !page)) {
+    const pages = images.map((item) => ({
+      item,
+      page: item.versions.find((version) => version.id === item.activeVersionId),
+    }));
+    if (pages.some(({ page }) => !page)) {
       setPdfStatus("Generate all images and select a version for each page.");
       return;
     }
 
-    setExportingPdf(true);
+    const isPreview = mode === "preview";
+    if (isPreview) {
+      setExportingPreviewPdf(true);
+    } else {
+      setExportingPdf(true);
+    }
     try {
       const size = 1024;
       const doc = new jsPDF({
@@ -580,7 +635,7 @@ export default function ColoringBooksPage() {
       });
 
       for (let index = 0; index < pages.length; index += 1) {
-        const page = pages[index];
+        const { page, item } = pages[index];
         if (!page) {
           continue;
         }
@@ -594,6 +649,9 @@ export default function ColoringBooksPage() {
           doc.addPage([size, size], "portrait");
         }
         doc.addImage(dataUrl, "PNG", 0, 0, size, size);
+        if (isPreview) {
+          drawPromptOverlay(doc, item.prompt, size);
+        }
       }
 
       const pdfBlob = doc.output("blob");
@@ -620,11 +678,60 @@ export default function ColoringBooksPage() {
       const objectUrl = URL.createObjectURL(pdfBlob);
       setDownloadUrl(objectUrl);
       setSupabasePdfUrl(payload.publicUrl || null);
-      setPdfStatus("PDF created and stored in Supabase.");
+      setDownloadFilename(
+        isPreview
+          ? `coloring-book-${bookId}-preview.pdf`
+          : `coloring-book-${bookId}.pdf`
+      );
+      setPdfStatus(
+        isPreview
+          ? "Preview PDF created and stored in Supabase."
+          : "PDF created and stored in Supabase."
+      );
     } catch (err) {
       setPdfStatus(err instanceof Error ? err.message : "PDF export failed.");
     } finally {
-      setExportingPdf(false);
+      if (isPreview) {
+        setExportingPreviewPdf(false);
+      } else {
+        setExportingPdf(false);
+      }
+    }
+  };
+
+  const copyTextToClipboard = async (text: string) => {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const success = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    if (!success) {
+      throw new Error("Clipboard copy failed.");
+    }
+  };
+
+  const handleCopyPrompts = async () => {
+    setCopyStatus(null);
+    if (!images.length) {
+      setCopyStatus("Generate prompts first so there is something to copy.");
+      return;
+    }
+    const lines = images.map(
+      (item, index) => `- ${item.prompt?.trim() || `Page ${index + 1}`}`
+    );
+    try {
+      await copyTextToClipboard(lines.join("\n"));
+      setCopyStatus("Copied prompts to clipboard.");
+    } catch (err) {
+      setCopyStatus(err instanceof Error ? err.message : "Copy failed.");
     }
   };
 
@@ -1125,16 +1232,36 @@ export default function ColoringBooksPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleExportPdf()}
-                  disabled={exportingPdf}
+                  onClick={() => void handleExportPdf("final")}
+                  disabled={exportingPdf || exportingPreviewPdf}
                   className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-xs text-white disabled:opacity-60"
                 >
                   {exportingPdf ? "Creating PDF..." : "Export PDF"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportPdf("preview")}
+                  disabled={exportingPdf || exportingPreviewPdf}
+                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700 disabled:opacity-60"
+                >
+                  {exportingPreviewPdf
+                    ? "Creating preview PDF..."
+                    : "Export Preview PDF"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPrompts()}
+                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700"
+                >
+                  Copy prompts
                 </button>
               </div>
             </div>
             {saveStatus ? (
               <p className="mt-2 text-xs text-slate-500 font-medium">{saveStatus}</p>
+            ) : null}
+            {copyStatus ? (
+              <p className="mt-1 text-xs text-slate-500">{copyStatus}</p>
             ) : null}
             {pdfStatus ? (
               <p className="mt-1 text-xs text-slate-500">{pdfStatus}</p>
@@ -1143,7 +1270,7 @@ export default function ColoringBooksPage() {
               {downloadUrl ? (
                 <a
                   href={downloadUrl}
-                  download={`coloring-book-${bookId}.pdf`}
+                  download={downloadFilename || `coloring-book-${bookId}.pdf`}
                   className="rounded border border-slate-300 bg-white px-3 py-2 text-slate-700"
                 >
                   Download PDF

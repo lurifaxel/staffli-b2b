@@ -13,6 +13,7 @@ type Organization = {
   name: string;
   description?: string | null;
   fanMotifs?: string | null;
+  content?: string | null;
   sources?: LeadSource[];
   updatedAt?: string | null;
 };
@@ -40,6 +41,112 @@ const formatDateTime = (value?: string | null) => {
   }).format(parsed);
 };
 
+const MarkdownRenderer = ({ content }: { content: string }) => {
+  const lines = content.split("\n");
+  const elements: React.ReactNode[] = [];
+  let currentList: string[] = [];
+  let currentParagraph: string[] = [];
+
+  const flushParagraph = () => {
+    if (currentParagraph.length > 0) {
+      elements.push(
+        <p key={`p-${elements.length}`} className="text-slate-600 leading-relaxed">
+          <FormattedText text={currentParagraph.join(" ")} />
+        </p>
+      );
+      currentParagraph = [];
+    }
+  };
+
+  const flushList = () => {
+    if (currentList.length > 0) {
+      elements.push(
+        <ul key={`ul-${elements.length}`} className="list-disc ml-4 space-y-1.5 marker:text-slate-400">
+          {currentList.map((item, j) => (
+            <li key={j} className="text-slate-600 leading-relaxed pl-1">
+              <FormattedText text={item} />
+            </li>
+          ))}
+        </ul>
+      );
+      currentList = [];
+    }
+  };
+
+  lines.forEach((line, i) => {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushParagraph();
+      flushList();
+      return;
+    }
+
+    if (trimmed.startsWith("#")) {
+      flushParagraph();
+      flushList();
+      const level = (trimmed.match(/^#+/) || [""])[0].length;
+      const text = trimmed.replace(/^#+\s*/, "");
+      if (level === 1) {
+        elements.push(<h1 key={i} className="text-lg font-bold text-slate-950 mt-10 first:mt-0 border-b-2 border-slate-200 pb-2">{text}</h1>);
+      } else if (level === 2) {
+        elements.push(<h2 key={i} className="text-base font-bold text-slate-900 mt-8 first:mt-0 border-b border-slate-100 pb-1">{text}</h2>);
+      } else {
+        elements.push(<h3 key={i} className="text-sm font-bold text-slate-800 mt-6 first:mt-0">{text}</h3>);
+      }
+    } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+      flushParagraph();
+      currentList.push(trimmed.replace(/^[-*]\s*/, ""));
+    } else {
+      flushList();
+      currentParagraph.push(trimmed);
+    }
+  });
+
+  flushParagraph();
+  flushList();
+
+  return <div className="space-y-4">{elements}</div>;
+};
+
+const FormattedText = ({ text }: { text: string }) => {
+  // Regex to match [text](url) and **bold**
+  const regex = /(\[.*?\]\(.*?\))|(\*\*.*?\*\*)/g;
+  const parts = text.split(regex);
+
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (!part) return null;
+
+        // Link match
+        const linkMatch = part.match(/\[(.*?)\]\((.*?)\)/);
+        if (linkMatch) {
+          return (
+            <a
+              key={i}
+              href={linkMatch[2]}
+              target="_blank"
+              rel="noreferrer"
+              className="text-slate-700 hover:text-slate-950 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-400 font-medium transition-colors"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {linkMatch[1]}
+            </a>
+          );
+        }
+
+        // Bold match
+        const boldMatch = part.match(/\*\*(.*?)\*\*/);
+        if (boldMatch) {
+          return <strong key={i} className="font-bold text-slate-900">{boldMatch[1]}</strong>;
+        }
+
+        return part;
+      })}
+    </>
+  );
+};
+
 export default function OrganizationsPage() {
   const mockModeEnabled = process.env.NEXT_PUBLIC_MOCK_MODE === "true";
   const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -48,6 +155,8 @@ export default function OrganizationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [researchError, setResearchError] = useState<string | null>(null);
   const [researchingOrg, setResearchingOrg] = useState<string | null>(null);
+  const [savingOrgs, setSavingOrgs] = useState<Set<string>>(new Set());
+  const [editingOrgName, setEditingOrgName] = useState<string | null>(null);
 
   // Load prompt from localStorage on mount
   useEffect(() => {
@@ -126,6 +235,77 @@ export default function OrganizationsPage() {
     } finally {
       setResearchingOrg(null);
     }
+  };
+
+  const updateOrganization = async (
+    name: string,
+    updates: Partial<Pick<Organization, "description" | "fanMotifs" | "content">>
+  ) => {
+    setSavingOrgs((prev) => new Set(prev).add(name));
+    try {
+      const org = organizations.find((o) => o.name === name);
+      if (!org) return;
+
+      const nextOrg = { ...org, ...updates };
+
+      const res = await fetch("/api/organizations", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          description: nextOrg.description,
+          fanMotifs: nextOrg.fanMotifs,
+          content: nextOrg.content,
+        }),
+      });
+
+      if (!res.ok) {
+        const payload = await res.json();
+        throw new Error(payload.error || "Update failed.");
+      }
+
+      setOrganizations((prev) =>
+        prev.map((o) => (o.name === name ? { ...o, ...updates } : o))
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed.");
+    } finally {
+      setSavingOrgs((prev: Set<string>) => {
+        const next = new Set(prev);
+        next.delete(name);
+        return next;
+      });
+    }
+  };
+
+  // Debounced update for saving edits
+  const [debouncedTimers, setDebouncedTimers] = useState<Record<string, NodeJS.Timeout>>({});
+
+  const debouncedUpdate = (
+    name: string,
+    updates: Partial<Pick<Organization, "description" | "fanMotifs" | "content">>
+  ) => {
+    // Immediate local state update for snappy UI
+    setOrganizations((prev: Organization[]) =>
+      prev.map((o: Organization) => (o.name === name ? { ...o, ...updates } : o))
+    );
+
+    // Clear existing timer for this organization
+    if (debouncedTimers[name]) {
+      clearTimeout(debouncedTimers[name]);
+    }
+
+    // Set new timer
+    const timer = setTimeout(() => {
+      void updateOrganization(name, updates);
+      setDebouncedTimers((prev: Record<string, NodeJS.Timeout>) => {
+        const next = { ...prev };
+        delete next[name];
+        return next;
+      });
+    }, 1000);
+
+    setDebouncedTimers((prev) => ({ ...prev, [name]: timer }));
   };
 
   return (
@@ -245,38 +425,87 @@ export default function OrganizationsPage() {
                     {researchingOrg === org.name ? "Researching..." : "Run research"}
                   </button>
                 </div>
-                <div className="mt-3 space-y-2 text-xs text-slate-600">
-                  <p>
-                    <span className="font-semibold text-slate-700">
-                      Description:
-                    </span>{" "}
-                    {org.description || "No description yet."}
-                  </p>
-                  <p>
-                    <span className="font-semibold text-slate-700">Motifs:</span>{" "}
-                    {org.fanMotifs || "No motifs captured yet."}
-                  </p>
-                  {org.sources && org.sources.length ? (
-                    <div>
-                      <span className="font-semibold text-slate-700">
-                        Sources:
-                      </span>
-                      <ul className="mt-1 list-disc space-y-1 pl-4">
-                        {org.sources.map((source) => (
-                          <li key={`${org.name}-${source.url}`}>
-                            <a
-                              className="text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline"
-                              href={source.url}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {source.title}
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
+                <div className="mt-4">
+                  {editingOrgName === org.name ? (
+                    <div className="space-y-2">
+                      <textarea
+                        autoFocus
+                        className="w-full min-h-[300px] rounded border border-slate-300 bg-white px-3 py-2 text-xs font-mono leading-relaxed focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                        value={
+                          org.content ||
+                          `### Description\n${org.description || ""}\n\n### Fan Motifs\n${org.fanMotifs || ""}\n\n### Sources\n${(org.sources || []).map(s => `- [${s.title}](${s.url})`).join("\n")}`
+                        }
+                        onChange={(e) =>
+                          debouncedUpdate(org.name, {
+                            content: e.target.value,
+                          })
+                        }
+                        onBlur={() => setEditingOrgName(null)}
+                        placeholder="Add research in markdown format..."
+                      />
+                      <div className="flex items-center justify-between">
+                        <p className="text-[10px] text-slate-400">
+                          Markdown supported. Click outside to finish.
+                        </p>
+                        {savingOrgs.has(org.name) && (
+                          <span className="text-[10px] text-slate-400">
+                            Saving...
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  ) : null}
+                  ) : (
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setEditingOrgName(org.name)}
+                      onKeyDown={(e) => e.key === "Enter" && setEditingOrgName(org.name)}
+                      className="group cursor-text rounded-md border border-transparent hover:bg-slate-50 hover:border-slate-100 transition-colors p-2 -m-2"
+                    >
+                      <div className="max-w-none text-xs">
+                        {org.content ? (
+                          <MarkdownRenderer content={org.content} />
+                        ) : (
+                          <div className="space-y-4">
+                            <div>
+                              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Description:</div>
+                              <div className="text-slate-600 leading-relaxed">{org.description || "No description yet."}</div>
+                            </div>
+                            <div>
+                              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Motifs:</div>
+                              <div className="text-slate-600 leading-relaxed">{org.fanMotifs || "No motifs captured yet."}</div>
+                            </div>
+                            {org.sources && org.sources.length ? (
+                              <div>
+                                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Sources:</div>
+                                <ul className="list-disc pl-4 space-y-1">
+                                  {org.sources.map((source) => (
+                                    <li key={`${org.name}-${source.url}`} className="text-slate-600 leading-relaxed">
+                                      <a
+                                        className="text-slate-600 hover:text-slate-900 underline underline-offset-2"
+                                        href={source.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
+                                        {source.title}
+                                      </a>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            ) : null}
+                          </div>
+                        )}
+                      </div>
+                      <div className="mt-2 flex items-center justify-between opacity-0 group-hover:opacity-100 transition-opacity">
+                        <span className="text-[10px] text-slate-400 italic">Click to edit research</span>
+                        {savingOrgs.has(org.name) && (
+                          <span className="text-[10px] text-slate-400">Saving...</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

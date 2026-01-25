@@ -18,6 +18,7 @@ type OrganizationResearch = {
   name: string;
   description: string;
   fanMotifs: string;
+  content: string;
   sources: LeadSource[];
   updatedAt: string;
 };
@@ -70,6 +71,7 @@ export async function POST(req: Request) {
           name: organization,
           description: `Mock profile for ${organization}.`,
           fanMotifs: "Club colors, mascots, and signature chants.",
+          content: `### Description\nMock profile for ${organization}.\n\n### Fan Motifs\nClub colors, mascots, and signature chants.\n\n### Sources\n- [Mock Source](https://example.com)`,
           sources: [],
           updatedAt,
         },
@@ -160,12 +162,22 @@ ${context}`.trim();
     const fanMotifs =
       typeof parsed?.fan_motifs === "string" ? parsed.fan_motifs.trim() : "";
 
+    const content = `### Description
+${description}
+
+### Fan Motifs
+${fanMotifs}
+
+### Sources
+${sources.map((s) => `- [${s.title}](${s.url})`).join("\n")}`.trim();
+
     const updatedAt = new Date().toISOString();
     const { error } = await supabase.from("organizations").upsert(
       {
         name: organization,
         description: description || null,
         fan_motifs: fanMotifs || null,
+        content,
         sources,
         updated_at: updatedAt,
       },
@@ -181,6 +193,7 @@ ${context}`.trim();
         name: organization,
         description,
         fanMotifs,
+        content,
         sources,
         updatedAt,
       },

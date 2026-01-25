@@ -6,7 +6,7 @@ import { isMockMode } from "@/app/lib/mockMode";
 type Organization = {
   name: string;
   description?: string | null;
-  fanMotifs?: string | null;
+  content?: string | null;
   sources?: { title: string; url: string }[];
   updatedAt?: string | null;
 };
@@ -60,7 +60,7 @@ export async function GET() {
 
   const { data: orgRows, error: orgError } = await supabase
     .from("organizations")
-    .select("name,description,fan_motifs,sources,updated_at");
+    .select("name,description,fan_motifs,content,sources,updated_at");
 
   if (orgError) {
     return NextResponse.json({ error: orgError.message }, { status: 500 });
@@ -76,6 +76,7 @@ export async function GET() {
       name,
       description: existing?.description ?? null,
       fanMotifs: existing?.fan_motifs ?? null,
+      content: existing?.content ?? null,
       sources: Array.isArray(existing?.sources) ? existing?.sources : [],
       updatedAt: existing?.updated_at ?? null,
     };
@@ -83,4 +84,45 @@ export async function GET() {
 
   const payload: OrganizationsResponse = { organizations };
   return NextResponse.json(payload);
+}
+
+export async function PUT(req: Request) {
+  if (isMockMode()) {
+    return NextResponse.json({ success: true });
+  }
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return NextResponse.json(
+      { error: "Supabase is not configured." },
+      { status: 500 }
+    );
+  }
+
+  const body = await req.json().catch(() => null);
+  const { name, description, fanMotifs, content } = body || {};
+
+  if (!name) {
+    return NextResponse.json(
+      { error: "Missing organization name." },
+      { status: 400 }
+    );
+  }
+
+  const { error } = await supabase.from("organizations").upsert(
+    {
+      name,
+      description: description || null,
+      fan_motifs: fanMotifs || null,
+      content: content || null,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "name" }
+  );
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  return NextResponse.json({ success: true });
 }

@@ -234,7 +234,7 @@ export default function OrganizationsPage() {
             disabled={loadingPrompt}
           />
           <p className="mt-2 text-xs text-slate-500">
-            Tip: Use <span className="font-semibold">{{"{{organization}}"}}</span>{" "}
+            Tip: Use <span className="font-semibold">{"{{organization}}"}</span>{" "}
             to inject the organization name.
           </p>
           {promptStatus ? (

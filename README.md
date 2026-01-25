@@ -79,6 +79,7 @@ NEXT_PUBLIC_SUPABASE_PROJECT_URL=your_supabase_project_url
 SUPABASE_URL=your_supabase_postgres_url
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
 SUPABASE_SECRET_KEY=your_supabase_secret_key
+AUTH_WHITELIST=axel.norell@gmail.com
 
 # ONE.COM IMAP SETTINGS (For creating Drafts)
 IMAP_USER=your_email@yourdomain.com
@@ -122,6 +123,12 @@ Open [http://localhost:3000](https://www.google.com/search?q=http://localhost:30
 ---
 
 ## 🗄️ Database & Storage Setup (Supabase)
+
+### Auth setup (Google)
+
+1. Enable the Google provider in Supabase Auth.
+2. Add the app URL (and any preview URLs) to the Google OAuth redirect allowlist.
+3. Ensure `AUTH_WHITELIST` contains the approved email addresses (comma-separated).
 
 1. **Storage:** Create a new bucket named `files`. It can be **private** (default) or public; the app generates Signed URLs for secure access.
 2. **Database:** Run the migrations in `supabase/migrations/` to keep the `leads` table aligned with the app.
@@ -232,4 +239,3 @@ Since you have experience with Modal, this is a very strong option, especially i
 
 ### Suggestion for "Assistant" feel:
 Regardless of the backend choice, you can add a simple "Chat/Command" interface (using Vercel AI SDK) that lets you type: *"Find 5 leads in the Swedish Construction industry"*—this would write rows to Supabase, which then triggers the background workflow (or calls the Modal endpoint).
-

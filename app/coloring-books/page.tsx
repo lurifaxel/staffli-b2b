@@ -1459,6 +1459,13 @@ export default function ColoringBooksPage() {
                 className="mt-4 min-h-[120px] w-full rounded-lg border border-slate-300 bg-slate-50 p-3 text-sm text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
 
               />
+              <button
+                type="button"
+                onClick={() => setEditPrompt("Make it black and white line art, square aspect ratio.")}
+                className="mt-2 text-left text-[11px] text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                Standard: <span className="italic">"Make it black and white line art, square aspect ratio."</span>
+              </button>
               <div className="mt-6 flex items-center justify-end gap-3 text-xs">
                 <button
                   type="button"

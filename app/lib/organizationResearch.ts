@@ -5,6 +5,8 @@ export const DEFAULT_ORGANIZATION_PROMPT =
 
 Research the club's existing merchandise for any topics or motifs children might enjoy. If the club has any mascots, call them out specifically and describe them in detail.
 
+Pay special attention to plushy toys in the merchandise section and describe them like mascots.
+
 Organization: {{organization}}`;
 
 export const applyOrganizationPrompt = (

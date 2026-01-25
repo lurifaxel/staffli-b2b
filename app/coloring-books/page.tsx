@@ -822,10 +822,18 @@ export default function ColoringBooksPage() {
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Existing Books</h3>
                     <div className="space-y-2">
                       {existingBooks.map((book) => (
-                        <button
+                        <div
                           key={book.id}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => handleSelectBook(book)}
-                          className={`w-full text-left p-2 text-xs rounded border transition ${book.id === bookId ? 'border-slate-400 bg-white' : 'border-slate-200 hover:border-slate-300 bg-slate-50'}`}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              handleSelectBook(book);
+                            }
+                          }}
+                          className={`w-full text-left p-2 text-xs rounded border transition cursor-pointer ${book.id === bookId ? 'border-slate-400 bg-white' : 'border-slate-200 hover:border-slate-300 bg-slate-50'}`}
                         >
                           <div className="font-medium text-slate-700">
                             ID: {book.id.slice(0, 8)}...
@@ -833,7 +841,7 @@ export default function ColoringBooksPage() {
                           <div className="text-slate-400">
                             Updated: {new Date(book.updated_at).toLocaleDateString()}
                           </div>
-                        </button>
+                        </div>
                       ))}
                       <button
                         onClick={handleNewBook}
@@ -945,15 +953,22 @@ export default function ColoringBooksPage() {
                       );
                       const isSelected = item.id === selectedImageId;
                       return (
-                        <button
+                        <div
                           key={item.id}
-                          type="button"
+                          role="button"
+                          tabIndex={0}
                           draggable
                           onDragStart={() => handleDragStart(index)}
                           onDragOver={(event) => event.preventDefault()}
                           onDrop={() => handleDrop(index)}
                           onClick={() => setSelectedImageId(item.id)}
-                          className={`flex w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition ${isSelected
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setSelectedImageId(item.id);
+                            }
+                          }}
+                          className={`flex w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition cursor-pointer ${isSelected
                             ? "border-slate-400 bg-white"
                             : "border-transparent bg-white/70 hover:border-slate-200"
                             }`}
@@ -994,7 +1009,7 @@ export default function ColoringBooksPage() {
                                 : "No attempts yet"}
                             </div>
                           </div>
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -1138,9 +1153,10 @@ export default function ColoringBooksPage() {
                               {item.versions.map((version, versionIndex) => {
                                 const isActive = version.id === item.activeVersionId;
                                 return (
-                                  <button
+                                  <div
                                     key={version.id}
-                                    type="button"
+                                    role="button"
+                                    tabIndex={0}
                                     onClick={() => {
                                       setImages((prev) =>
                                         prev.map((entry, idx) =>
@@ -1153,11 +1169,25 @@ export default function ColoringBooksPage() {
                                         )
                                       );
                                     }}
-                                    className={`relative group flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition ${isActive
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" || e.key === " ") {
+                                        e.preventDefault();
+                                        setImages((prev) =>
+                                          prev.map((entry, idx) =>
+                                            idx === selectedIndex
+                                              ? {
+                                                ...entry,
+                                                activeVersionId: version.id,
+                                              }
+                                              : entry
+                                          )
+                                        );
+                                      }
+                                    }}
+                                    className={`relative group flex w-20 flex-col items-center gap-1 rounded border bg-white p-1 text-[10px] text-slate-500 transition cursor-pointer ${isActive
                                       ? "border-slate-500 ring-2 ring-slate-300"
                                       : "border-slate-200 hover:border-slate-300"
                                       }`}
-
                                   >
                                     <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-50">
                                       <img
@@ -1192,7 +1222,7 @@ export default function ColoringBooksPage() {
                                     >
                                       ×
                                     </button>
-                                  </button>
+                                  </div>
 
                                 );
                               })}

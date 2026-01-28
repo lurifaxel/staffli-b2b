@@ -1470,60 +1470,83 @@ export default function ColoringBooksPage() {
               <p className="text-sm text-slate-500 mt-1">
                 Describe the changes you want to make to this page. You can refer to the selected base image and optional reference image in your prompt.
               </p>
-              <div className="mt-4 grid gap-3 text-xs text-slate-600">
-                {(() => {
-                  const versions = images[selectedIndex]?.versions ?? [];
-                  const versionsWithIndex = versions.map((version, index) => ({
-                    version,
-                    index,
-                  }));
-                  return (
-                    <>
-                <label className="grid gap-1">
-                  Base Image
-                  <select
-                    value={editBaseVersionId ?? ""}
-                    onChange={(event) => {
-                      const nextBaseId = event.target.value || null;
-                      setEditBaseVersionId(nextBaseId);
-                      if (nextBaseId && nextBaseId === editReferenceVersionId) {
-                        setEditReferenceVersionId(null);
-                      }
-                    }}
-                    className="rounded border border-slate-300 bg-white px-2 py-2 text-xs text-slate-700"
-                  >
-                    <option value="" disabled>
-                      Select a base image
-                    </option>
-                    {versionsWithIndex.map(({ version, index }) => (
-                      <option key={version.id} value={version.id}>
-                        Attempt {index + 1} • {new Date(version.createdAt).toLocaleString()}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-1">
-                  Reference Image (optional)
-                  <select
-                    value={editReferenceVersionId ?? ""}
-                    onChange={(event) =>
-                      setEditReferenceVersionId(event.target.value || null)
-                    }
-                    className="rounded border border-slate-300 bg-white px-2 py-2 text-xs text-slate-700"
-                  >
-                    <option value="">None</option>
-                    {versionsWithIndex
-                      .filter(({ version }) => version.id !== editBaseVersionId)
-                      .map(({ version, index }) => (
-                        <option key={version.id} value={version.id}>
-                          Attempt {index + 1} • {new Date(version.createdAt).toLocaleString()}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                    </>
-                  );
-                })()}
+              <div className="mt-4">
+                <p className="text-xs font-medium text-slate-700 mb-2 px-1">Select Base & Reference Images</p>
+                <div className="grid grid-cols-4 gap-2 max-h-[320px] overflow-y-auto p-1 scrollbar-thin scrollbar-thumb-slate-200">
+                  {(() => {
+                    const item = images[selectedIndex];
+                    const versions = item?.versions ?? [];
+                    return versions.map((version, index) => {
+                      const isBase = editBaseVersionId === version.id;
+                      const isRef = editReferenceVersionId === version.id;
+
+                      return (
+                        <button
+                          key={version.id}
+                          type="button"
+                          onClick={() => {
+                            if (isBase) {
+                              setEditBaseVersionId(null);
+                            } else if (isRef) {
+                              setEditReferenceVersionId(null);
+                            } else {
+                              if (!editBaseVersionId) {
+                                setEditBaseVersionId(version.id);
+                              } else if (!editReferenceVersionId) {
+                                setEditReferenceVersionId(version.id);
+                              } else {
+                                // Default to replacing reference if both are selected
+                                setEditReferenceVersionId(version.id);
+                              }
+                            }
+                          }}
+                          className={`group relative aspect-square rounded-xl overflow-hidden border-2 transition-all duration-200 ${isBase
+                            ? "border-blue-500 ring-2 ring-blue-500/20 scale-[0.98] shadow-lg shadow-blue-500/10"
+                            : isRef
+                              ? "border-purple-500 ring-2 ring-purple-500/20 scale-[0.98] shadow-lg shadow-purple-500/10"
+                              : "border-slate-200 hover:border-slate-400 hover:scale-[0.98] grayscale-[0.3] hover:grayscale-0"
+                            }`}
+                        >
+                          <img
+                            src={version.url}
+                            alt={`Version ${index + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <div className={`absolute inset-x-0 bottom-0 p-1 text-[9px] font-medium text-white transition-opacity ${isBase || isRef ? "bg-black/40 backdrop-blur-sm opacity-100" : "bg-black/20 opacity-0 group-hover:opacity-100"
+                            }`}>
+                            V{index + 1}
+                          </div>
+
+                          {isBase && (
+                            <div className="absolute top-1 left-1 bg-blue-500 text-white text-[8px] px-1.5 py-0.5 rounded-full font-bold shadow-md uppercase tracking-wider">
+                              Base
+                            </div>
+                          )}
+                          {isRef && (
+                            <div className="absolute top-1 left-1 bg-purple-500 text-white text-[8px] px-1.5 py-0.5 rounded-full font-bold shadow-md uppercase tracking-wider">
+                              Ref
+                            </div>
+                          )}
+
+                          {/* Hover state for non-selected items */}
+                          {!isBase && !isRef && (
+                            <div className="absolute inset-0 bg-white/0 group-hover:bg-white/10 transition-colors pointer-events-none" />
+                          )}
+                        </button>
+                      );
+                    });
+                  })()}
+                </div>
+                <div className="mt-2 flex gap-4 px-1">
+                  <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                    <div className="w-2 h-2 rounded-full bg-blue-500" />
+                    Base (required)
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                    <div className="w-2 h-2 rounded-full bg-purple-500" />
+                    Reference (optional)
+                  </div>
+                </div>
               </div>
               <textarea
                 autoFocus
@@ -1538,13 +1561,33 @@ export default function ColoringBooksPage() {
                 className="mt-4 min-h-[120px] w-full rounded-lg border border-slate-300 bg-slate-50 p-3 text-sm text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
 
               />
-              <button
-                type="button"
-                onClick={() => setEditPrompt("Make it black and white line art, square aspect ratio.")}
-                className="mt-2 text-left text-[11px] text-slate-400 hover:text-slate-600 transition-colors"
-              >
-                Standard: <span className="italic">"Make it black and white line art, square aspect ratio."</span>
-              </button>
+              <div className="mt-2 grid gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const standardText = "Make it black and white line art, square aspect ratio.";
+                    if (!editPrompt.includes(standardText)) {
+                      setEditPrompt(prev => prev.trim() ? `${prev.trim()} ${standardText}` : standardText);
+                    }
+                  }}
+                  className="text-[10px] text-slate-400 font-medium italic hover:text-slate-600 transition-colors text-left"
+                >
+                  Make it black and white line art, square aspect ratio.
+                </button>
+                {stylePrompt && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!editPrompt.includes(stylePrompt)) {
+                        setEditPrompt(prev => prev.trim() ? `${prev.trim()} ${stylePrompt}` : stylePrompt);
+                      }
+                    }}
+                    className="text-[10px] text-slate-400 font-medium italic hover:text-slate-600 transition-colors text-left"
+                  >
+                    {stylePrompt}
+                  </button>
+                )}
+              </div>
               <div className="mt-6 flex items-center justify-end gap-3 text-xs">
                 <button
                   type="button"

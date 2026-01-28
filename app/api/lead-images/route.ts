@@ -155,6 +155,9 @@ export async function POST(req: Request) {
 
   const clubName = lead.company?.trim() || "Okänd klubb";
   const prompt = buildPrompt(clubName);
+  console.log(`[AI] Generating lead image for: ${clubName}
+- Provider: ${provider}
+- Prompt: ${prompt}`);
   let imageBytes: string | null = null;
 
   if (provider === "openai") {

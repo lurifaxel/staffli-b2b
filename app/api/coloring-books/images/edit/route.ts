@@ -75,10 +75,12 @@ export async function POST(req: Request) {
             const referenceNote = referenceDownload?.data
                 ? "Du får även en referensbild som kan användas som visuell vägledning. Första bilden är basbilden, andra bilden är referensbilden."
                 : "";
-            formData.append(
-                "prompt",
-                `Redigera den här målarbokssidan: ${prompt}. ${referenceNote} Behåll stilen med svartvit linjekonst.`
-            );
+            const finalPrompt = `Redigera den här målarbokssidan: ${prompt}. ${referenceNote}.`;
+            console.log(`[AI] Editing image with OpenAI:
+- User Prompt: ${prompt}
+- Reference Note: ${referenceNote}
+- Final Prompt: ${finalPrompt}`);
+            formData.append("prompt", finalPrompt);
             formData.append("model", OPENAI_IMAGE_MODEL);
 
             const openaiResponse = await fetch("https://api.openai.com/v1/images/edits", {
@@ -188,11 +190,17 @@ export async function POST(req: Request) {
                             ? [{ inlineData: { data: referenceBase64, mimeType: "image/png" } }]
                             : []),
                         {
-                            text: `Redigera den här målarbokssidan enligt dessa instruktioner: ${prompt}. ${
-                                referenceBase64
+                            text: (() => {
+                                const text = `Redigera enligt dessa instruktioner: ${prompt}. ${referenceBase64
                                     ? "Den första bilden är basbilden och den andra bilden är referensbilden som ska användas för visuella ledtrådar."
                                     : ""
-                            } Behåll stilen med svartvit linjekonst. Inga skuggor, ingen gråskala, tydliga konturer.`,
+                                    }`;
+                                console.log(`[AI] Editing image with Gemini:
+- User Prompt: ${prompt}
+- Reference: ${referenceBase64 ? "Yes" : "No"}
+- Full Instructions: ${text}`);
+                                return text;
+                            })(),
                         }
                     ]
                 }

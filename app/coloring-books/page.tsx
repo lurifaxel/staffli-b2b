@@ -589,6 +589,47 @@ export default function ColoringBooksPage() {
     return index >= 0 ? index : 0;
   }, [images, selectedImageId]);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't navigate if the user is typing in an input or textarea or if modal is open
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target as HTMLElement).isContentEditable ||
+        editModalOpen
+      ) {
+        return;
+      }
+
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const prevIndex = Math.max(0, selectedIndex - 1);
+        if (images[prevIndex]) {
+          setSelectedImageId(images[prevIndex].id);
+        }
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const nextIndex = Math.min(images.length - 1, selectedIndex + 1);
+        if (images[nextIndex]) {
+          setSelectedImageId(images[nextIndex].id);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [images, selectedIndex, editModalOpen]);
+
+  // Scroll current image card into view when navigating
+  useEffect(() => {
+    if (selectedImageId) {
+      const element = document.getElementById(`page-card-${selectedImageId}`);
+      if (element) {
+        element.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
+  }, [selectedImageId]);
+
   const openEditModal = () => {
     const item = images[selectedIndex];
     if (!item) {
@@ -1078,6 +1119,7 @@ export default function ColoringBooksPage() {
                       return (
                         <div
                           key={item.id}
+                          id={`page-card-${item.id}`}
                           role="button"
                           tabIndex={0}
                           draggable

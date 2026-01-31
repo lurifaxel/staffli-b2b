@@ -1536,10 +1536,10 @@ export default function ColoringBooksPage() {
             <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
               <h2 className="text-lg font-semibold text-slate-800">Edit Image</h2>
               <p className="text-sm text-slate-500 mt-1">
-                Describe the changes you want to make to this page. You can refer to the selected base image and optional reference image in your prompt.
+                Describe the changes you want to make to this page. You can refer to **Image 1** and **Image 2** in your prompt.
               </p>
               <div className="mt-4">
-                <p className="text-xs font-medium text-slate-700 mb-2 px-1">Select Base & Reference Images</p>
+                <p className="text-xs font-medium text-slate-700 mb-2 px-1">Select Image 1 & Image 2</p>
                 <div className="grid grid-cols-4 gap-2 max-h-[320px] overflow-y-auto p-1 scrollbar-thin scrollbar-thumb-slate-200">
                   {(() => {
                     const item = images[selectedIndex];
@@ -1587,12 +1587,12 @@ export default function ColoringBooksPage() {
 
                           {isBase && (
                             <div className="absolute top-1 left-1 bg-blue-500 text-white text-[8px] px-1.5 py-0.5 rounded-full font-bold shadow-md uppercase tracking-wider">
-                              Base
+                              Image 1
                             </div>
                           )}
                           {isRef && (
                             <div className="absolute top-1 left-1 bg-purple-500 text-white text-[8px] px-1.5 py-0.5 rounded-full font-bold shadow-md uppercase tracking-wider">
-                              Ref
+                              Image 2
                             </div>
                           )}
 
@@ -1608,11 +1608,11 @@ export default function ColoringBooksPage() {
                 <div className="mt-2 flex gap-4 px-1">
                   <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
                     <div className="w-2 h-2 rounded-full bg-blue-500" />
-                    Base (required)
+                    Image 1 (Base)
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
                     <div className="w-2 h-2 rounded-full bg-purple-500" />
-                    Reference (optional)
+                    Image 2 (Ref)
                   </div>
                 </div>
               </div>

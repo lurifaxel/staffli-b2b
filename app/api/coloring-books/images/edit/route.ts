@@ -178,6 +178,25 @@ export async function POST(req: Request) {
 
         console.log(`[Edit] Calling ${EDIT_MODEL} with edit prompt: "${prompt}"`);
 
+        const editPromptText = (() => {
+            const parts = [`Redigera enligt dessa instruktioner: ${prompt}`];
+            if (referenceBase64) {
+                parts.push("Jag förser dig med två bilder.");
+                parts.push("Image 1 (Subject): Detta är basbilden som ska redigeras.");
+                parts.push("Image 2 (Style/Reference): Detta är referensbilden. Använd denna för visuella ledtrådar som stil, kläder, eller utseende beroende på instruktionen.");
+                parts.push("Task: Applicera ändringarna beskrivna i instruktionen på Image 1, och använd Image 2 som inspiration där det är relevant.");
+            } else {
+                parts.push("Image 1 (Subject): Detta är basbilden som ska redigeras.");
+            }
+            const text = parts.join("\n");
+
+            console.log(`[AI] Editing image with Gemini:
+- User Prompt: ${prompt}
+- Reference: ${referenceBase64 ? "Yes" : "No"}
+- Full Instructions: ${text}`);
+            return text;
+        })();
+
         // Using any to bypass SDK type limitations for the preview model
         const result = (await ai.models.generateContent({
             model: EDIT_MODEL,
@@ -189,19 +208,7 @@ export async function POST(req: Request) {
                         ...(referenceBase64
                             ? [{ inlineData: { data: referenceBase64, mimeType: "image/png" } }]
                             : []),
-                        {
-                            text: (() => {
-                                const text = `Redigera enligt dessa instruktioner: ${prompt}. ${referenceBase64
-                                    ? "Den första bilden är basbilden och den andra bilden är referensbilden som ska användas för visuella ledtrådar."
-                                    : ""
-                                    }`;
-                                console.log(`[AI] Editing image with Gemini:
-- User Prompt: ${prompt}
-- Reference: ${referenceBase64 ? "Yes" : "No"}
-- Full Instructions: ${text}`);
-                                return text;
-                            })(),
-                        }
+                        { text: editPromptText }
                     ]
                 }
             ],

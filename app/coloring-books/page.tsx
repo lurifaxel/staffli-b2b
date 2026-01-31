@@ -613,6 +613,32 @@ export default function ColoringBooksPage() {
         if (images[nextIndex]) {
           setSelectedImageId(images[nextIndex].id);
         }
+      } else if (e.key === "ArrowLeft") {
+        const item = images[selectedIndex];
+        if (item && item.versions.length > 1) {
+          e.preventDefault();
+          const activeIndex = item.versions.findIndex(v => v.id === item.activeVersionId);
+          const newIndex = Math.max(0, activeIndex - 1);
+          const newVersion = item.versions[newIndex];
+          if (newVersion && newVersion.id !== item.activeVersionId) {
+            setImages(prev => prev.map((entry, idx) =>
+              idx === selectedIndex ? { ...entry, activeVersionId: newVersion.id } : entry
+            ));
+          }
+        }
+      } else if (e.key === "ArrowRight") {
+        const item = images[selectedIndex];
+        if (item && item.versions.length > 1) {
+          e.preventDefault();
+          const activeIndex = item.versions.findIndex(v => v.id === item.activeVersionId);
+          const newIndex = Math.min(item.versions.length - 1, activeIndex + 1);
+          const newVersion = item.versions[newIndex];
+          if (newVersion && newVersion.id !== item.activeVersionId) {
+            setImages(prev => prev.map((entry, idx) =>
+              idx === selectedIndex ? { ...entry, activeVersionId: newVersion.id } : entry
+            ));
+          }
+        }
       }
     };
 

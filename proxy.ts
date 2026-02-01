@@ -6,6 +6,10 @@ import { isEmailAllowed } from "@/app/lib/auth";
 const PUBLIC_PATHS = new Set(["/login", "/auth/callback"]);
 
 export async function proxy(request: NextRequest) {
+  if (process.env.BYPASS_AUTH === "true") {
+    return NextResponse.next();
+  }
+
   const { pathname } = request.nextUrl;
 
   if (PUBLIC_PATHS.has(pathname)) {

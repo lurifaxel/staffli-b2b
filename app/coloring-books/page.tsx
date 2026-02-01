@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { jsPDF } from "jspdf";
 
@@ -78,7 +77,6 @@ const svgToPngDataUrl = (svgText: string, size = 1024) =>
   });
 
 export default function ColoringBooksPage() {
-  const searchParams = useSearchParams();
   const mockModeEnabled = process.env.NEXT_PUBLIC_MOCK_MODE === "true";
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
@@ -154,6 +152,24 @@ export default function ColoringBooksPage() {
     void loadInitialBook();
   }, []); // Only on mount
 
+  useEffect(() => {
+    const syncFromLocation = () => {
+      const params = new URLSearchParams(window.location.search);
+      const leadIdParam = params.get("leadId");
+      const companyParam = params.get("company");
+      if (leadIdParam && !Number.isNaN(Number(leadIdParam))) {
+        setSelectedLeadId(Number(leadIdParam));
+      }
+      if (companyParam) {
+        setOrganization(companyParam);
+      }
+    };
+
+    syncFromLocation();
+    window.addEventListener("popstate", syncFromLocation);
+    return () => window.removeEventListener("popstate", syncFromLocation);
+  }, []);
+
 
   useEffect(() => {
     const loadLeads = async () => {
@@ -176,17 +192,6 @@ export default function ColoringBooksPage() {
     };
     void loadLeads();
   }, []);
-
-  useEffect(() => {
-    const leadIdParam = searchParams.get("leadId");
-    const companyParam = searchParams.get("company");
-    if (leadIdParam && !Number.isNaN(Number(leadIdParam))) {
-      setSelectedLeadId(Number(leadIdParam));
-    }
-    if (companyParam) {
-      setOrganization(companyParam);
-    }
-  }, [searchParams]);
 
   useEffect(() => {
     if (!selectedLeadId || !leads.length) {
@@ -927,7 +932,6 @@ export default function ColoringBooksPage() {
 
   return (
     <>
-
       <div className="min-h-screen bg-slate-50 text-slate-900">
         <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-12">
           <header className="flex flex-wrap items-center justify-between gap-3">

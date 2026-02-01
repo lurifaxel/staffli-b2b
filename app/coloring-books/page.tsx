@@ -100,6 +100,8 @@ export default function ColoringBooksPage() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editPrompt, setEditPrompt] = useState("");
+  const [editBaseVersionId, setEditBaseVersionId] = useState<string | null>(null);
+  const [editReferenceVersionId, setEditReferenceVersionId] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [describingImage, setDescribingImage] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -430,11 +432,17 @@ export default function ColoringBooksPage() {
     const item = images[selectedIndex];
     if (!item) return;
 
-    const activeVersion = item.versions.find((v) => v.id === item.activeVersionId);
-    if (!activeVersion) {
+    const baseVersion =
+      item.versions.find((v) => v.id === editBaseVersionId) ||
+      item.versions.find((v) => v.id === item.activeVersionId);
+    if (!baseVersion) {
       setImageStatus("Generate an image first before editing.");
       return;
     }
+    const referenceVersion =
+      editReferenceVersionId && editReferenceVersionId !== baseVersion.id
+        ? item.versions.find((v) => v.id === editReferenceVersionId)
+        : undefined;
 
     setIsEditing(true);
     setImageStatus(null);
@@ -449,7 +457,8 @@ export default function ColoringBooksPage() {
           bookId,
           index: selectedIndex,
           prompt: editPrompt,
-          baseStoragePath: activeVersion.storagePath,
+          baseStoragePath: baseVersion.storagePath,
+          referenceStoragePath: referenceVersion?.storagePath,
           provider: imageProvider,
         }),
       });
@@ -470,6 +479,8 @@ export default function ColoringBooksPage() {
 
       setImageStatus(`Edited version created for page ${selectedIndex + 1}.`);
       setEditPrompt("");
+      setEditBaseVersionId(null);
+      setEditReferenceVersionId(null);
     } catch (err) {
       setImageStatus(err instanceof Error ? err.message : "Edit failed.");
     } finally {
@@ -577,6 +588,86 @@ export default function ColoringBooksPage() {
     const index = images.findIndex((item) => item.id === selectedImageId);
     return index >= 0 ? index : 0;
   }, [images, selectedImageId]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't navigate if the user is typing in an input or textarea or if modal is open
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target as HTMLElement).isContentEditable ||
+        editModalOpen
+      ) {
+        return;
+      }
+
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const prevIndex = Math.max(0, selectedIndex - 1);
+        if (images[prevIndex]) {
+          setSelectedImageId(images[prevIndex].id);
+        }
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const nextIndex = Math.min(images.length - 1, selectedIndex + 1);
+        if (images[nextIndex]) {
+          setSelectedImageId(images[nextIndex].id);
+        }
+      } else if (e.key === "ArrowLeft") {
+        const item = images[selectedIndex];
+        if (item && item.versions.length > 1) {
+          e.preventDefault();
+          const activeIndex = item.versions.findIndex(v => v.id === item.activeVersionId);
+          const newIndex = Math.max(0, activeIndex - 1);
+          const newVersion = item.versions[newIndex];
+          if (newVersion && newVersion.id !== item.activeVersionId) {
+            setImages(prev => prev.map((entry, idx) =>
+              idx === selectedIndex ? { ...entry, activeVersionId: newVersion.id } : entry
+            ));
+          }
+        }
+      } else if (e.key === "ArrowRight") {
+        const item = images[selectedIndex];
+        if (item && item.versions.length > 1) {
+          e.preventDefault();
+          const activeIndex = item.versions.findIndex(v => v.id === item.activeVersionId);
+          const newIndex = Math.min(item.versions.length - 1, activeIndex + 1);
+          const newVersion = item.versions[newIndex];
+          if (newVersion && newVersion.id !== item.activeVersionId) {
+            setImages(prev => prev.map((entry, idx) =>
+              idx === selectedIndex ? { ...entry, activeVersionId: newVersion.id } : entry
+            ));
+          }
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [images, selectedIndex, editModalOpen]);
+
+  // Scroll current image card into view when navigating
+  useEffect(() => {
+    if (selectedImageId) {
+      const element = document.getElementById(`page-card-${selectedImageId}`);
+      if (element) {
+        element.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
+  }, [selectedImageId]);
+
+  const openEditModal = () => {
+    const item = images[selectedIndex];
+    if (!item) {
+      return;
+    }
+    const baseVersion =
+      item.versions.find((version) => version.id === item.activeVersionId) ||
+      item.versions[0];
+    setEditBaseVersionId(baseVersion?.id ?? null);
+    setEditReferenceVersionId(null);
+    setEditModalOpen(true);
+  };
 
   const handleSaveBook = async () => {
     if (!organization.trim()) {
@@ -1054,6 +1145,7 @@ export default function ColoringBooksPage() {
                       return (
                         <div
                           key={item.id}
+                          id={`page-card-${item.id}`}
                           role="button"
                           tabIndex={0}
                           draggable
@@ -1196,7 +1288,7 @@ export default function ColoringBooksPage() {
 
                           <button
                             type="button"
-                            onClick={() => setEditModalOpen(true)}
+                            onClick={() => openEditModal()}
                             disabled={generatingImages || regeneratingIndex !== null || !activeVersion}
                             className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50 flex items-center gap-1"
                           >
@@ -1444,8 +1536,86 @@ export default function ColoringBooksPage() {
             <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
               <h2 className="text-lg font-semibold text-slate-800">Edit Image</h2>
               <p className="text-sm text-slate-500 mt-1">
-                Describe the changes you want to make to this page.
+                Describe the changes you want to make to this page. You can refer to **Image 1** and **Image 2** in your prompt.
               </p>
+              <div className="mt-4">
+                <p className="text-xs font-medium text-slate-700 mb-2 px-1">Select Image 1 & Image 2</p>
+                <div className="grid grid-cols-4 gap-2 max-h-[320px] overflow-y-auto p-1 scrollbar-thin scrollbar-thumb-slate-200">
+                  {(() => {
+                    const item = images[selectedIndex];
+                    const versions = item?.versions ?? [];
+                    return versions.map((version, index) => {
+                      const isBase = editBaseVersionId === version.id;
+                      const isRef = editReferenceVersionId === version.id;
+
+                      return (
+                        <button
+                          key={version.id}
+                          type="button"
+                          onClick={() => {
+                            if (isBase) {
+                              setEditBaseVersionId(null);
+                            } else if (isRef) {
+                              setEditReferenceVersionId(null);
+                            } else {
+                              if (!editBaseVersionId) {
+                                setEditBaseVersionId(version.id);
+                              } else if (!editReferenceVersionId) {
+                                setEditReferenceVersionId(version.id);
+                              } else {
+                                // Default to replacing reference if both are selected
+                                setEditReferenceVersionId(version.id);
+                              }
+                            }
+                          }}
+                          className={`group relative aspect-square rounded-xl overflow-hidden border-2 transition-all duration-200 ${isBase
+                            ? "border-blue-500 ring-2 ring-blue-500/20 scale-[0.98] shadow-lg shadow-blue-500/10"
+                            : isRef
+                              ? "border-purple-500 ring-2 ring-purple-500/20 scale-[0.98] shadow-lg shadow-purple-500/10"
+                              : "border-slate-200 hover:border-slate-400 hover:scale-[0.98] grayscale-[0.3] hover:grayscale-0"
+                            }`}
+                        >
+                          <img
+                            src={version.url}
+                            alt={`Version ${index + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <div className={`absolute inset-x-0 bottom-0 p-1 text-[9px] font-medium text-white transition-opacity ${isBase || isRef ? "bg-black/40 backdrop-blur-sm opacity-100" : "bg-black/20 opacity-0 group-hover:opacity-100"
+                            }`}>
+                            V{index + 1}
+                          </div>
+
+                          {isBase && (
+                            <div className="absolute top-1 left-1 bg-blue-500 text-white text-[8px] px-1.5 py-0.5 rounded-full font-bold shadow-md uppercase tracking-wider">
+                              Image 1
+                            </div>
+                          )}
+                          {isRef && (
+                            <div className="absolute top-1 left-1 bg-purple-500 text-white text-[8px] px-1.5 py-0.5 rounded-full font-bold shadow-md uppercase tracking-wider">
+                              Image 2
+                            </div>
+                          )}
+
+                          {/* Hover state for non-selected items */}
+                          {!isBase && !isRef && (
+                            <div className="absolute inset-0 bg-white/0 group-hover:bg-white/10 transition-colors pointer-events-none" />
+                          )}
+                        </button>
+                      );
+                    });
+                  })()}
+                </div>
+                <div className="mt-2 flex gap-4 px-1">
+                  <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                    <div className="w-2 h-2 rounded-full bg-blue-500" />
+                    Image 1 (Base)
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                    <div className="w-2 h-2 rounded-full bg-purple-500" />
+                    Image 2 (Ref)
+                  </div>
+                </div>
+              </div>
               <textarea
                 autoFocus
                 value={editPrompt}
@@ -1459,13 +1629,33 @@ export default function ColoringBooksPage() {
                 className="mt-4 min-h-[120px] w-full rounded-lg border border-slate-300 bg-slate-50 p-3 text-sm text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
 
               />
-              <button
-                type="button"
-                onClick={() => setEditPrompt("Make it black and white line art, square aspect ratio.")}
-                className="mt-2 text-left text-[11px] text-slate-400 hover:text-slate-600 transition-colors"
-              >
-                Standard: <span className="italic">"Make it black and white line art, square aspect ratio."</span>
-              </button>
+              <div className="mt-2 grid gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const standardText = "Make it black and white line art, square aspect ratio.";
+                    if (!editPrompt.includes(standardText)) {
+                      setEditPrompt(prev => prev.trim() ? `${prev.trim()} ${standardText}` : standardText);
+                    }
+                  }}
+                  className="text-[10px] text-slate-400 font-medium italic hover:text-slate-600 transition-colors text-left"
+                >
+                  Make it black and white line art, square aspect ratio.
+                </button>
+                {stylePrompt && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!editPrompt.includes(stylePrompt)) {
+                        setEditPrompt(prev => prev.trim() ? `${prev.trim()} ${stylePrompt}` : stylePrompt);
+                      }
+                    }}
+                    className="text-[10px] text-slate-400 font-medium italic hover:text-slate-600 transition-colors text-left"
+                  >
+                    {stylePrompt}
+                  </button>
+                )}
+              </div>
               <div className="mt-6 flex items-center justify-end gap-3 text-xs">
                 <button
                   type="button"

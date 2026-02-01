@@ -58,6 +58,10 @@ export async function POST(req: Request) {
 Focus only on the SUBJECT and CONTENT (what is actually happening or shown). Do NOT mention the style (e.g., don't say it's line art or black and white).
 Return only the sentence.`;
 
+        console.log(`[AI] Describing image:
+- System Prompt: ${prompt}
+- Image URL: ${imageUrl.slice(0, 100)}${imageUrl.length > 100 ? "..." : ""}`);
+
         const result = await ai.models.generateContent({
             model: "gemini-3-flash-preview",
             contents: [

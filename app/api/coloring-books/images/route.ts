@@ -93,6 +93,10 @@ export async function POST(req: Request) {
     }
 
     const promptText = buildImagePrompt(prompt, stylePrompt);
+    console.log(`[AI] Generating image with provider: ${provider}
+- Input Prompt: ${prompt}
+- Style: ${stylePrompt || "(none)"}
+- Final AI Prompt: ${promptText}`);
     let imageBytes: string | null = null;
 
     if (provider === "openai") {
@@ -167,7 +171,7 @@ export async function POST(req: Request) {
     const bytes = Buffer.from(imageBytes, "base64");
     const blob = new Blob([bytes], { type: "image/png" });
     const createdAt = new Date().toISOString();
-    const storagePath = `coloring-books/${bookId}/image-${index}/${Date.now()}-${selectedModel}.png`;
+    const storagePath = `coloring - books / ${bookId} / image - ${index} / ${Date.now()} - ${selectedModel}.png`;
 
     const { error: uploadError } = await supabase.storage
       .from("files")

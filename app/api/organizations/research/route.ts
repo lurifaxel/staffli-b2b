@@ -141,6 +141,11 @@ ${applyOrganizationPrompt(customPrompt, organization)}
 Sources:
 ${context}`.trim();
 
+    console.log(`[AI] Researching organization: ${organization}
+- Query: ${query}
+- Full Prompt:
+${aiPrompt}`);
+
     const ai = new GoogleGenAI({
       apiKey: geminiKey,
       apiVersion: "v1beta",

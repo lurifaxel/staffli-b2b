@@ -13,6 +13,8 @@ export async function POST(req: Request) {
         const bookId = typeof body?.bookId === "string" ? body.bookId : "";
         const prompt = typeof body?.prompt === "string" ? body.prompt : "";
         const baseStoragePath = typeof body?.baseStoragePath === "string" ? body.baseStoragePath : "";
+        const referenceStoragePath =
+            typeof body?.referenceStoragePath === "string" ? body.referenceStoragePath : "";
         const provider = body?.provider === "openai" ? "openai" : "gemini";
         const index = Number(body?.index);
 
@@ -45,9 +47,12 @@ export async function POST(req: Request) {
             }
 
             // 1. Fetch base image from Supabase
-            const { data: imageBlob, error: downloadError } = await supabase.storage
-                .from("files")
-                .download(baseStoragePath);
+            const [{ data: imageBlob, error: downloadError }, referenceDownload] = await Promise.all([
+                supabase.storage.from("files").download(baseStoragePath),
+                referenceStoragePath
+                    ? supabase.storage.from("files").download(referenceStoragePath)
+                    : Promise.resolve({ data: null, error: null }),
+            ]);
 
             if (downloadError || !imageBlob) {
                 return NextResponse.json(
@@ -55,10 +60,27 @@ export async function POST(req: Request) {
                     { status: 500 }
                 );
             }
+            if (referenceDownload?.error) {
+                return NextResponse.json(
+                    { error: `Failed to download reference image: ${referenceDownload.error.message}` },
+                    { status: 500 }
+                );
+            }
 
             const formData = new FormData();
             formData.append("image", imageBlob, "image.png");
-            formData.append("prompt", `Redigera den här målarbokssidan: ${prompt}. Behåll stilen med svartvit linjekonst.`);
+            if (referenceDownload?.data) {
+                formData.append("image", referenceDownload.data, "reference.png");
+            }
+            const referenceNote = referenceDownload?.data
+                ? "Du får även en referensbild som kan användas som visuell vägledning. Första bilden är basbilden, andra bilden är referensbilden."
+                : "";
+            const finalPrompt = `Redigera den här målarbokssidan: ${prompt}. ${referenceNote}.`;
+            console.log(`[AI] Editing image with OpenAI:
+- User Prompt: ${prompt}
+- Reference Note: ${referenceNote}
+- Final Prompt: ${finalPrompt}`);
+            formData.append("prompt", finalPrompt);
             formData.append("model", OPENAI_IMAGE_MODEL);
 
             const openaiResponse = await fetch("https://api.openai.com/v1/images/edits", {
@@ -122,9 +144,12 @@ export async function POST(req: Request) {
         }
 
         // 1. Fetch base image from Supabase
-        const { data: imageBlob, error: downloadError } = await supabase.storage
-            .from("files")
-            .download(baseStoragePath);
+        const [{ data: imageBlob, error: downloadError }, referenceDownload] = await Promise.all([
+            supabase.storage.from("files").download(baseStoragePath),
+            referenceStoragePath
+                ? supabase.storage.from("files").download(referenceStoragePath)
+                : Promise.resolve({ data: null, error: null }),
+        ]);
 
         if (downloadError || !imageBlob) {
             return NextResponse.json(
@@ -132,9 +157,18 @@ export async function POST(req: Request) {
                 { status: 500 }
             );
         }
+        if (referenceDownload?.error) {
+            return NextResponse.json(
+                { error: `Failed to download reference image: ${referenceDownload.error.message}` },
+                { status: 500 }
+            );
+        }
 
         const arrayBuffer = await imageBlob.arrayBuffer();
         const base64Image = Buffer.from(arrayBuffer).toString("base64");
+        const referenceBase64 = referenceDownload?.data
+            ? Buffer.from(await referenceDownload.data.arrayBuffer()).toString("base64")
+            : null;
 
         // 2. Call AI for editing
         const ai = new GoogleGenAI({
@@ -144,6 +178,25 @@ export async function POST(req: Request) {
 
         console.log(`[Edit] Calling ${EDIT_MODEL} with edit prompt: "${prompt}"`);
 
+        const editPromptText = (() => {
+            const parts = [`Redigera enligt dessa instruktioner: ${prompt}`];
+            if (referenceBase64) {
+                parts.push("Jag förser dig med två bilder.");
+                parts.push("Image 1 (Subject): Detta är basbilden som ska redigeras.");
+                parts.push("Image 2 (Style/Reference): Detta är referensbilden. Använd denna för visuella ledtrådar som stil, kläder, eller utseende beroende på instruktionen.");
+                parts.push("Task: Applicera ändringarna beskrivna i instruktionen på Image 1, och använd Image 2 som inspiration där det är relevant.");
+            } else {
+                parts.push("Image 1 (Subject): Detta är basbilden som ska redigeras.");
+            }
+            const text = parts.join("\n");
+
+            console.log(`[AI] Editing image with Gemini:
+- User Prompt: ${prompt}
+- Reference: ${referenceBase64 ? "Yes" : "No"}
+- Full Instructions: ${text}`);
+            return text;
+        })();
+
         // Using any to bypass SDK type limitations for the preview model
         const result = (await ai.models.generateContent({
             model: EDIT_MODEL,
@@ -152,7 +205,10 @@ export async function POST(req: Request) {
                     role: "user",
                     parts: [
                         { inlineData: { data: base64Image, mimeType: "image/png" } },
-                        { text: `Redigera den här målarbokssidan enligt dessa instruktioner: ${prompt}. Behåll stilen med svartvit linjekonst. Inga skuggor, ingen gråskala, tydliga konturer.` }
+                        ...(referenceBase64
+                            ? [{ inlineData: { data: referenceBase64, mimeType: "image/png" } }]
+                            : []),
+                        { text: editPromptText }
                     ]
                 }
             ],

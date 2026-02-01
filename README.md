@@ -180,7 +180,15 @@ Go to [APIs & Services > OAuth consent screen](https://console.cloud.google.com/
 4. Paste the **Client ID** and **Client Secret** you just created.
 5. Save.
 
-#### 5. Local Setup
+#### 5. Configure Redirect URLs (CRITICAL for Deployment)
+To prevent the app from redirecting back to `localhost:3000` after log-in on Vercel:
+1. Go to **Authentication > URL Configuration**.
+2. **Site URL**: Change this to your production URL (e.g., `https://staffli-b2b.vercel.app`).
+3. **Redirect URLs**: Add your production and preview URLs:
+   - `https://staffli-b2b.vercel.app/**`
+   - `http://localhost:3000/**` (keep this for local dev)
+
+#### 6. Local Setup
 Ensure `AUTH_WHITELIST` in `.env.local` contains the approved email addresses.
 
 1. **Storage:** Create a new bucket named `files`. It can be **private** (default) or public; the app generates Signed URLs for secure access.

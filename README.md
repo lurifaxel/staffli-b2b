@@ -65,6 +65,20 @@ echo 'export PATH="/opt/homebrew/opt/libpq/bin:$PATH"' >> ~/.zshrc
 source ~/.zshrc
 ```
 
+### Google Cloud CLI (gcloud)
+Needed for Managing Google Cloud projects and credentials.
+
+```bash
+# Using Homebrew
+brew install --cask google-cloud-sdk 
+
+# Initialize gcloud
+# This will open a browser to log you in
+gcloud init
+```
+
+---
+
 ---
 
 ## 🚀 Getting Started
@@ -79,6 +93,7 @@ NEXT_PUBLIC_SUPABASE_PROJECT_URL=your_supabase_project_url
 SUPABASE_URL=your_supabase_postgres_url
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
 SUPABASE_SECRET_KEY=your_supabase_secret_key
+AUTH_WHITELIST=axel.norell@gmail.com
 
 # ONE.COM IMAP SETTINGS (For creating Drafts)
 IMAP_USER=your_email@yourdomain.com
@@ -122,6 +137,51 @@ Open [http://localhost:3000](https://www.google.com/search?q=http://localhost:30
 ---
 
 ## 🗄️ Database & Storage Setup (Supabase)
+
+### Auth setup (Google)
+
+This app uses Supabase Auth with Google OAuth. To set this up:
+
+#### 1. Select or Create a Google Cloud Project
+If you already have a project (e.g., `staffli-b2b`), set it as the active project:
+
+```bash
+# Set existing project
+gcloud config set project staffli-b2b
+```
+
+Otherwise, create a new one:
+
+```bash
+# Create a new project
+gcloud projects create staffli-b2b --name="Staffli B2B"
+gcloud config set project staffli-b2b
+```
+
+#### 2. Configure OAuth Consent Screen
+Go to [APIs & Services > OAuth consent screen](https://console.cloud.google.com/apis/credentials/consent) in the Google Cloud Console:
+- User Type: **External** (if you want to use non-workspace accounts) or **Internal** (recommended for Staffli employees).
+- App name: **Staffli B2B**.
+- Developer contact info: Your email.
+
+#### 3. Create OAuth 2.0 Client IDs
+1. Navigate to [APIs & Services > Credentials](https://console.cloud.google.com/apis/credentials).
+2. Click **Create Credentials** > **OAuth client ID**.
+3. Application type: **Web application**.
+4. Name: **Staffli B2B Web Client**.
+5. **Authorized redirect URIs**: 
+   - Add `https://uewmxxfukguyzpwgwcyt.supabase.co/auth/v1/callback` (get your specific URL from Supabase Auth > Providers > Google).
+6. Click **Create** and copy the **Client ID** and **Client Secret**.
+
+#### 4. Enable Google Provider in Supabase
+1. Go to the [Supabase Dashboard](https://supabase.com/dashboard).
+2. Authentication > Providers > Google.
+3. Toggle to **Enabled**.
+4. Paste the **Client ID** and **Client Secret** you just created.
+5. Save.
+
+#### 5. Local Setup
+Ensure `AUTH_WHITELIST` in `.env.local` contains the approved email addresses.
 
 1. **Storage:** Create a new bucket named `files`. It can be **private** (default) or public; the app generates Signed URLs for secure access.
 2. **Database:** Run the migrations in `supabase/migrations/` to keep the `leads` table aligned with the app.
@@ -232,4 +292,3 @@ Since you have experience with Modal, this is a very strong option, especially i
 
 ### Suggestion for "Assistant" feel:
 Regardless of the backend choice, you can add a simple "Chat/Command" interface (using Vercel AI SDK) that lets you type: *"Find 5 leads in the Swedish Construction industry"*—this would write rows to Supabase, which then triggers the background workflow (or calls the Modal endpoint).
-

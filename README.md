@@ -34,6 +34,11 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 * **AI Image Gen:** Uses Google **Imagen 4 (Fast)** models for high-speed, specialized coloring book art.
 * **Drag-and-drop ordering:** Reorder pages before export.
 * **PDF export:** Consolidate selected versions into a square PDF and store it in Supabase for download.
+* **💡 Multimodal Image Editing:** When editing with a reference image, use these patterns:
+    * **Style Transfer:** "Använd den konstnärliga stilen från **Image 2** på hela **Image 1**."
+    * **Feature Extraction:** "Ge karaktären i **Image 1** exakt samma kläder som personen i **Image 2**."
+    * **Consistency:** "Se till att ansiktet och håret i **Image 1** matchar karaktären i **Image 2**."
+    * *(Note: **Image 1** is the base subject, **Image 2** is the style/reference guide).*
 
 
 ---

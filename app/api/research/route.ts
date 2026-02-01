@@ -94,8 +94,7 @@ export async function POST(req: Request) {
     const context = (search.results || [])
       .map(
         (result, index) =>
-          `${index + 1}. ${result.title}\n${result.url}\n${
-            result.content || ""
+          `${index + 1}. ${result.title}\n${result.url}\n${result.content || ""
           }\n`
       )
       .join("\n");
@@ -137,6 +136,11 @@ Request: ${query}
 Sources:
 ${context}`.trim();
 
+    console.log(`[AI] Researching leads:
+- Query: ${query}
+- Full Prompt:
+${prompt}`);
+
     const ai = new GoogleGenAI({
       apiKey: geminiKey,
       apiVersion: "v1beta",
@@ -156,22 +160,22 @@ ${context}`.trim();
     const notes = typeof parsed?.notes === "string" ? parsed.notes : "";
     const rawLeads: Lead[] = Array.isArray(parsed?.leads)
       ? parsed.leads
-          .map((lead: Lead) => ({
-            name: lead?.name || "Unknown",
-            role: lead?.role || "Unknown",
-            company: lead?.company || "Unknown",
-            location: lead?.location || "",
-            email: lead?.email || "",
-            linkedinUrl: lead?.linkedin_url || lead?.linkedinUrl || "",
-            relevanceScore:
-              typeof lead?.relevance_score === "number"
-                ? Math.round(lead.relevance_score)
-                : null,
-            notes: lead?.notes || "",
-            phone: lead?.phone || "",
-            summary: lead?.summary || "",
-            sources: Array.isArray(lead?.sources) ? lead.sources : [],
-          }))
+        .map((lead: any) => ({
+          name: lead?.name || "Unknown",
+          role: lead?.role || "Unknown",
+          company: lead?.company || "Unknown",
+          location: lead?.location || "",
+          email: lead?.email || "",
+          linkedinUrl: lead?.linkedin_url || lead?.linkedinUrl || "",
+          relevanceScore:
+            typeof lead?.relevance_score === "number"
+              ? Math.round(lead.relevance_score)
+              : null,
+          notes: lead?.notes || "",
+          phone: lead?.phone || "",
+          summary: lead?.summary || "",
+          sources: Array.isArray(lead?.sources) ? lead.sources : [],
+        }))
       : [];
     const leads = rawLeads.filter((lead) => {
       const email = lead.email?.toLowerCase() || "";

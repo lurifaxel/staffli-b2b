@@ -65,6 +65,12 @@ Rules:
 - Return JSON only: { "prompts": string[] }
 `;
 
+  console.log(`[AI] Generating prompts with:
+  - Theme: ${themePrompt || "(none)"}
+  - Org: ${organization || "(none)"}
+  - Full Prompt Content:
+${prompt}`);
+
   const result = await ai.models.generateContent({
     model: "gemini-3-flash-preview",
     contents: prompt,

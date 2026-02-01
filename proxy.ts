@@ -5,7 +5,7 @@ import { isEmailAllowed } from "@/app/lib/auth";
 
 const PUBLIC_PATHS = new Set(["/login", "/auth/callback"]);
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (PUBLIC_PATHS.has(pathname)) {

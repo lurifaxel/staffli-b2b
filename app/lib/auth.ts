@@ -12,6 +12,10 @@ export function getEmailWhitelist(): Set<string> {
 }
 
 export function isEmailAllowed(email?: string | null): boolean {
+  if (process.env.BYPASS_AUTH === "true") {
+    return true;
+  }
+
   if (!email) {
     return false;
   }

@@ -1098,6 +1098,84 @@ export default function ColoringBooksPage() {
 
           <section className="rounded-lg border border-slate-200 bg-white p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex-1">
+                <h2 className="text-sm font-semibold text-slate-700">
+                  Save & Export
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Save your progress or export the final 24-page PDF.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handleSaveBook()}
+                  disabled={savingBook}
+                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700 disabled:opacity-60"
+                >
+                  {savingBook ? "Saving..." : "Save Book"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportPdf("final")}
+                  disabled={exportingPdf || exportingPreviewPdf}
+                  className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-xs text-white disabled:opacity-60"
+                >
+                  {exportingPdf ? "Creating PDF..." : "Export PDF"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportPdf("preview")}
+                  disabled={exportingPdf || exportingPreviewPdf}
+                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700 disabled:opacity-60"
+                >
+                  {exportingPreviewPdf
+                    ? "Creating preview PDF..."
+                    : "Export Preview PDF"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPrompts()}
+                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700"
+                >
+                  Copy prompts
+                </button>
+              </div>
+            </div>
+            {saveStatus ? (
+              <p className="mt-2 text-xs text-slate-500 font-medium">{saveStatus}</p>
+            ) : null}
+            {copyStatus ? (
+              <p className="mt-1 text-xs text-slate-500">{copyStatus}</p>
+            ) : null}
+            {pdfStatus ? (
+              <p className="mt-1 text-xs text-slate-500">{pdfStatus}</p>
+            ) : null}
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+              {downloadUrl ? (
+                <a
+                  href={downloadUrl}
+                  download={downloadFilename || `coloring-book-${bookId}.pdf`}
+                  className="rounded border border-slate-300 bg-white px-3 py-2 text-slate-700"
+                >
+                  Download PDF
+                </a>
+              ) : null}
+              {supabasePdfUrl ? (
+                <a
+                  href={supabasePdfUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-slate-600 underline"
+                >
+                  Open Supabase PDF
+                </a>
+              ) : null}
+            </div>
+          </section>
+
+          <section className="rounded-lg border border-slate-200 bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-slate-700">
                   Image generation
@@ -1134,13 +1212,13 @@ export default function ColoringBooksPage() {
               <p className="mt-2 text-xs text-slate-500">{imageStatus}</p>
             ) : null}
             <div className="mt-4 grid gap-4 lg:grid-cols-[240px_1fr]">
-              <div className="max-h-[640px] space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>Preview</span>
-                  <span>{images.length} pages</span>
+              <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 lg:max-h-[640px] lg:overflow-y-auto">
+                <div className="flex items-center justify-between text-xs text-slate-500 lg:block lg:mb-1">
+                  <div className="whitespace-nowrap font-medium">Preview</div>
+                  <div className="text-[10px] opacity-60">{images.length} pages</div>
                 </div>
                 {images.length ? (
-                  <div className="space-y-2">
+                  <div className="flex gap-2 overflow-x-auto pb-2 lg:flex-col lg:overflow-x-visible lg:pb-0 lg:space-y-2">
                     {images.map((item, index) => {
                       const activeVersion = item.versions.find(
                         (version) => version.id === item.activeVersionId
@@ -1163,12 +1241,12 @@ export default function ColoringBooksPage() {
                               setSelectedImageId(item.id);
                             }
                           }}
-                          className={`flex w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition cursor-pointer ${isSelected
+                          className={`flex w-40 shrink-0 lg:w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition cursor-pointer ${isSelected
                             ? "border-slate-400 bg-white"
                             : "border-transparent bg-white/70 hover:border-slate-200"
                             }`}
                         >
-                          <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white relative">
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white relative">
                             {activeVersion ? (
                               <div className="relative h-full w-full">
                                 <img
@@ -1194,11 +1272,11 @@ export default function ColoringBooksPage() {
 
                           </div>
 
-                          <div className="flex-1">
-                            <div className="font-medium text-slate-700">
+                          <div className="flex-1 min-w-0">
+                            <div className="font-medium text-slate-700 truncate">
                               Page {index + 1}
                             </div>
-                            <div className="text-[10px] text-slate-400">
+                            <div className="text-[10px] text-slate-400 truncate">
                               {item.versions.length
                                 ? `${item.versions.length} attempts`
                                 : "No attempts yet"}
@@ -1214,6 +1292,7 @@ export default function ColoringBooksPage() {
                   </p>
                 )}
               </div>
+
               <div>
                 {images[selectedIndex] ? (
                   (() => {
@@ -1453,83 +1532,6 @@ export default function ColoringBooksPage() {
             </div>
           </section>
 
-          <section className="rounded-lg border border-slate-200 bg-white p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex-1">
-                <h2 className="text-sm font-semibold text-slate-700">
-                  Save & Export
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Save your progress or export the final 24-page PDF.
-                </p>
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => void handleSaveBook()}
-                  disabled={savingBook}
-                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700 disabled:opacity-60"
-                >
-                  {savingBook ? "Saving..." : "Save Book"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleExportPdf("final")}
-                  disabled={exportingPdf || exportingPreviewPdf}
-                  className="inline-flex items-center justify-center rounded bg-slate-900 px-4 py-2 text-xs text-white disabled:opacity-60"
-                >
-                  {exportingPdf ? "Creating PDF..." : "Export PDF"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleExportPdf("preview")}
-                  disabled={exportingPdf || exportingPreviewPdf}
-                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700 disabled:opacity-60"
-                >
-                  {exportingPreviewPdf
-                    ? "Creating preview PDF..."
-                    : "Export Preview PDF"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyPrompts()}
-                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700"
-                >
-                  Copy prompts
-                </button>
-              </div>
-            </div>
-            {saveStatus ? (
-              <p className="mt-2 text-xs text-slate-500 font-medium">{saveStatus}</p>
-            ) : null}
-            {copyStatus ? (
-              <p className="mt-1 text-xs text-slate-500">{copyStatus}</p>
-            ) : null}
-            {pdfStatus ? (
-              <p className="mt-1 text-xs text-slate-500">{pdfStatus}</p>
-            ) : null}
-            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
-              {downloadUrl ? (
-                <a
-                  href={downloadUrl}
-                  download={downloadFilename || `coloring-book-${bookId}.pdf`}
-                  className="rounded border border-slate-300 bg-white px-3 py-2 text-slate-700"
-                >
-                  Download PDF
-                </a>
-              ) : null}
-              {supabasePdfUrl ? (
-                <a
-                  href={supabasePdfUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-slate-600 underline"
-                >
-                  Open Supabase PDF
-                </a>
-              ) : null}
-            </div>
-          </section>
 
         </main>
       </div>

@@ -72,12 +72,32 @@ const svgToPngDataUrl = (svgText: string, size = 1024) =>
         reject(new Error("Canvas is not available."));
         return;
       }
+      context.fillStyle = "white";
+      context.fillRect(0, 0, size, size);
       context.drawImage(image, 0, 0, size, size);
       resolve(canvas.toDataURL("image/png"));
     };
     image.onerror = () => reject(new Error("Failed to render SVG."));
     const encoded = btoa(unescape(encodeURIComponent(svgText)));
     image.src = `data:image/svg+xml;base64,${encoded}`;
+  });
+
+const compressImage = (blob: Blob, size: number, quality = 0.75) =>
+  new Promise<string>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return reject(new Error("Canvas not supported"));
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, 0, 0, size, size);
+      resolve(canvas.toDataURL("image/jpeg", quality));
+    };
+    img.onerror = () => reject(new Error("Failed to load image for compression"));
+    img.src = URL.createObjectURL(blob);
   });
 
 export default function ColoringBooksPage() {
@@ -830,7 +850,7 @@ export default function ColoringBooksPage() {
       setExportingPdf(true);
     }
     try {
-      const size = 1024;
+      const size = isPreview ? 800 : 1024;
       const doc = new jsPDF({
         orientation: "portrait",
         unit: "px",
@@ -847,11 +867,19 @@ export default function ColoringBooksPage() {
         if (page) {
           const imageRes = await fetch(page.url);
           const imageBlob = await imageRes.blob();
-          const dataUrl =
-            imageBlob.type === "image/svg+xml"
-              ? await svgToPngDataUrl(await imageBlob.text())
-              : await blobToDataUrl(imageBlob);
-          doc.addImage(dataUrl, "PNG", 0, 0, size, size);
+
+          let dataUrl: string;
+          if (isPreview) {
+            // High compression for preview
+            dataUrl = await compressImage(imageBlob, size, 0.7);
+          } else {
+            // Higher quality for final
+            dataUrl = imageBlob.type === "image/svg+xml"
+              ? await svgToPngDataUrl(await imageBlob.text(), size)
+              : await compressImage(imageBlob, size, 0.9);
+          }
+
+          doc.addImage(dataUrl, "JPEG", 0, 0, size, size, undefined, "FAST");
         }
 
         if (isPreview) {

@@ -38,14 +38,18 @@ type BookImage = {
 
 const PROMPT_COUNT = 24;
 
-const arrayBufferToBase64 = (buffer: ArrayBuffer) => {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.slice(i, i + chunkSize));
-  }
-  return btoa(binary);
+async function arrayBufferToBase64(buffer: ArrayBuffer): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const blob = new Blob([buffer], { type: "application/pdf" });
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      const base64 = dataUrl.split(",")[1];
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error("Failed to convert buffer to base64."));
+    reader.readAsDataURL(blob);
+  });
 };
 
 const blobToDataUrl = (blob: Blob) =>
@@ -107,6 +111,7 @@ export default function ColoringBooksPage() {
 
   const [savingBook, setSavingBook] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [showSavedFeedback, setShowSavedFeedback] = useState(false);
 
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
@@ -606,6 +611,12 @@ export default function ColoringBooksPage() {
         return;
       }
 
+      if ((e.metaKey || e.ctrlKey) && e.key === "s") {
+        e.preventDefault();
+        void handleSaveBook();
+        return;
+      }
+
       if (e.key === "ArrowUp") {
         e.preventDefault();
         const prevIndex = Math.max(0, selectedIndex - 1);
@@ -649,7 +660,7 @@ export default function ColoringBooksPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [images, selectedIndex, editModalOpen]);
+  }, [images, selectedIndex, editModalOpen, organization, selectedLeadId, themePrompt, stylePrompt, bookId, savingBook]);
 
   // Scroll current image card into view when navigating
   useEffect(() => {
@@ -675,8 +686,10 @@ export default function ColoringBooksPage() {
   };
 
   const handleSaveBook = async () => {
-    if (!organization.trim()) {
-      setSaveStatus("Organization name is required to save.");
+    if (!organization.trim() || savingBook) {
+      if (!organization.trim()) {
+        setSaveStatus("Organization name is required to save.");
+      }
       return;
     }
     setSavingBook(true);
@@ -698,6 +711,8 @@ export default function ColoringBooksPage() {
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || "Failed to save book.");
       setSaveStatus("Book saved successfully.");
+      setShowSavedFeedback(true);
+      setTimeout(() => setShowSavedFeedback(false), 2000);
       void loadExistingBooks({ organization, leadId: selectedLeadId ?? undefined });
     } catch (err) {
       setSaveStatus(err instanceof Error ? err.message : "Save failed.");
@@ -849,7 +864,15 @@ export default function ColoringBooksPage() {
 
       const pdfBlob = doc.output("blob");
       const arrayBuffer = await pdfBlob.arrayBuffer();
-      const base64 = arrayBufferToBase64(arrayBuffer);
+      const base64 = await arrayBufferToBase64(arrayBuffer);
+
+      if (!bookId) {
+        throw new Error("Missing book ID. Try saving or reloading the page.");
+      }
+
+      if (!base64) {
+        throw new Error("PDF content is empty.");
+      }
 
       const res = await fetch("/api/coloring-books/pdf", {
         method: "POST",
@@ -871,6 +894,9 @@ export default function ColoringBooksPage() {
       const objectUrl = URL.createObjectURL(pdfBlob);
       setDownloadUrl(objectUrl);
       setSupabasePdfUrl(payload.publicUrl || null);
+
+      // Auto-open in a new tab
+      window.open(objectUrl, "_blank");
       setDownloadFilename(
         isPreview
           ? `coloring-book-${bookId}-preview.pdf`
@@ -1190,23 +1216,34 @@ export default function ColoringBooksPage() {
               ) : null}
               <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
                 {downloadUrl ? (
-                  <a
-                    href={downloadUrl}
-                    download={downloadFilename || `coloring-book-${bookId}.pdf`}
-                    className="rounded border border-slate-300 bg-white px-3 py-2 text-slate-700"
-                  >
-                    Download PDF
-                  </a>
-                ) : null}
-                {supabasePdfUrl ? (
-                  <a
-                    href={supabasePdfUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-slate-600 underline"
-                  >
-                    Open Supabase PDF
-                  </a>
+                  <div className="flex flex-col gap-2 w-full mt-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={downloadUrl}
+                        download={downloadFilename || `coloring-book-${bookId}.pdf`}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700 transition-colors shadow-sm"
+                      >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a2 2 0 002 2h12a2 2 0 002-2v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                        </svg>
+                        Download PDF
+                      </a>
+                      <button
+                        onClick={() => window.open(downloadUrl, "_blank")}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                      >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                        </svg>
+                        Open in New Tab
+                      </button>
+                    </div>
+                    {supabasePdfUrl && (
+                      <p className="text-[10px] text-slate-400">
+                        Cloud backup: <a href={supabasePdfUrl} target="_blank" rel="noreferrer" className="underline hover:text-slate-600 truncate max-w-xs inline-block align-bottom">{supabasePdfUrl}</a>
+                      </p>
+                    )}
+                  </div>
                 ) : null}
               </div>
             </div>
@@ -1276,7 +1313,7 @@ export default function ColoringBooksPage() {
                               Page {index + 1}
                             </div>
                             <div className="text-[10px] text-slate-400 truncate">
-                              {item.versions.length
+                              {item.activeVersionId && item.versions.length
                                 ? `${item.versions.length} attempts`
                                 : "No attempts yet"}
                             </div>
@@ -1420,7 +1457,7 @@ export default function ColoringBooksPage() {
                           </label>
                         </div>
 
-                        {item.versions.length ? (
+                        {item.activeVersionId && item.versions.length ? (
                           <div className="mt-2 text-[11px] text-slate-400">
                             {item.versions.length} attempts stored in Supabase.
                             {activeVersion ? (
@@ -1453,7 +1490,7 @@ export default function ColoringBooksPage() {
                                           idx === selectedIndex
                                             ? {
                                               ...entry,
-                                              activeVersionId: version.id,
+                                              activeVersionId: isActive ? undefined : version.id,
                                             }
                                             : entry
                                         )
@@ -1467,7 +1504,7 @@ export default function ColoringBooksPage() {
                                             idx === selectedIndex
                                               ? {
                                                 ...entry,
-                                                activeVersionId: version.id,
+                                                activeVersionId: isActive ? undefined : version.id,
                                               }
                                               : entry
                                           )
@@ -1490,9 +1527,8 @@ export default function ColoringBooksPage() {
                                       <input
                                         type="checkbox"
                                         checked={isActive}
-                                        disabled={item.versions.length === 1}
                                         readOnly
-                                        className="h-3 w-3"
+                                        className="h-3 w-3 cursor-pointer"
                                       />
                                       Use in book
                                     </label>
@@ -1687,6 +1723,20 @@ export default function ColoringBooksPage() {
             </div>
           </div>
         )}
+      {showSavedFeedback && (
+        <div className="fixed bottom-8 right-8 z-[100] flex animate-bounce items-center gap-2 rounded-full bg-slate-900 px-6 py-3 text-sm font-semibold text-white shadow-2xl ring-1 ring-white/20 transition-all duration-300">
+          <svg
+            className="h-5 w-5 text-emerald-400"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={3}
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+          </svg>
+          Saved successfully
+        </div>
+      )}
     </>
 
   );

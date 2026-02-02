@@ -3,13 +3,29 @@ import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
 import { isMockMode } from "@/app/lib/mockMode";
 
 export async function POST(req: Request) {
-  const body = await req.json().catch(() => null);
+  let body;
+  try {
+    body = await req.json();
+  } catch (err) {
+    return NextResponse.json(
+      { error: "Failed to parse request JSON. The PDF might be too large for the current server configuration." },
+      { status: 400 }
+    );
+  }
+
   const bookId = typeof body?.bookId === "string" ? body.bookId : "";
   const pdfBase64 = typeof body?.pdfBase64 === "string" ? body.pdfBase64 : "";
 
-  if (!bookId || !pdfBase64) {
+  if (!bookId) {
     return NextResponse.json(
-      { error: "Missing book id or PDF content." },
+      { error: "Missing bookId in request." },
+      { status: 400 }
+    );
+  }
+
+  if (!pdfBase64) {
+    return NextResponse.json(
+      { error: "Missing pdfBase64 content in request." },
       { status: 400 }
     );
   }

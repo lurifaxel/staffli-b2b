@@ -1277,12 +1277,12 @@ export default function ColoringBooksPage() {
                               setSelectedImageId(item.id);
                             }
                           }}
-                          className={`flex w-28 shrink-0 sm:w-32 lg:w-full items-center gap-3 rounded border px-2 py-2 text-left text-xs transition cursor-pointer ${isSelected
+                          className={`flex w-20 shrink-0 flex-col items-center gap-1 rounded border p-2 text-[10px] transition cursor-pointer sm:w-32 sm:flex-row sm:items-center sm:gap-3 sm:px-2 sm:py-2 sm:text-left sm:text-xs lg:w-full ${isSelected
                             ? "border-slate-400 bg-white"
                             : "border-transparent bg-white/70 hover:border-slate-200"
                             }`}
                         >
-                          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white relative">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white relative sm:h-12 sm:w-12">
                             {activeVersion ? (
                               <div className="relative h-full w-full">
                                 <img
@@ -1308,7 +1308,10 @@ export default function ColoringBooksPage() {
 
                           </div>
 
-                          <div className="flex-1 min-w-0">
+                          <div className="text-[10px] font-medium text-slate-600 sm:hidden">
+                            {index + 1}
+                          </div>
+                          <div className="hidden flex-1 min-w-0 sm:flex sm:flex-col">
                             <div className="font-medium text-slate-700 truncate">
                               Page {index + 1}
                             </div>

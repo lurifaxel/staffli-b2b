@@ -1275,14 +1275,14 @@ export default function ColoringBooksPage() {
                 ) : null}
               </div>
             </div>
-            <div className="mt-4 grid gap-4 lg:grid-cols-[240px_1fr]">
-              <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 lg:max-h-[640px] lg:overflow-y-auto">
+            <div className="mt-4 grid w-full min-w-0 gap-4 lg:grid-cols-[240px_1fr]">
+              <div className="flex w-full min-w-0 flex-col gap-3 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-3 lg:max-h-[640px] lg:overflow-y-auto">
                 <div className="flex items-center justify-between text-xs text-slate-500 lg:block lg:mb-1">
                   <div className="whitespace-nowrap font-medium">Preview</div>
                   <div className="text-[10px] opacity-60">{images.length} pages</div>
                 </div>
                 {images.length ? (
-                  <div className="flex gap-2 overflow-x-auto pb-2 lg:flex-col lg:overflow-x-visible lg:pb-0 lg:space-y-2">
+                  <div className="flex min-w-0 max-w-full gap-2 overflow-x-auto pb-2 lg:flex-col lg:overflow-x-visible lg:pb-0 lg:space-y-2">
                     {images.map((item, index) => {
                       const activeVersion = item.versions.find(
                         (version) => version.id === item.activeVersionId
@@ -1360,7 +1360,7 @@ export default function ColoringBooksPage() {
                 )}
               </div>
 
-              <div>
+              <div className="w-full min-w-0">
                 {images[selectedIndex] ? (
                   (() => {
                     const item = images[selectedIndex];
@@ -1372,8 +1372,8 @@ export default function ColoringBooksPage() {
                         ? item.versions[activeVersionIndex]
                         : undefined;
                     return (
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 shadow-sm">
-                        <div className="flex items-center justify-between text-xs text-slate-500">
+                      <div className="w-full min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-4 shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                           <span>Page {selectedIndex + 1}</span>
                           <span className="text-[11px]">
                             Select a preview to edit

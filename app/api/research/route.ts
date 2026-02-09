@@ -36,7 +36,7 @@ type ResearchResponse = {
   dbError?: string;
 };
 
-function safeJsonParse(text: string) {
+function safeJsonParse(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -156,27 +156,47 @@ ${prompt}`);
     });
     const responseText = result.text ?? "";
     const parsed = safeJsonParse(responseText);
+    const parsedRecord =
+      parsed && typeof parsed === "object"
+        ? (parsed as Record<string, unknown>)
+        : null;
 
-    const notes = typeof parsed?.notes === "string" ? parsed.notes : "";
-    const rawLeads: Lead[] = Array.isArray(parsed?.leads)
-      ? parsed.leads
-        .map((lead: any) => ({
-          name: lead?.name || "Unknown",
-          role: lead?.role || "Unknown",
-          company: lead?.company || "Unknown",
-          location: lead?.location || "",
-          email: lead?.email || "",
-          linkedinUrl: lead?.linkedin_url || lead?.linkedinUrl || "",
-          relevanceScore:
-            typeof lead?.relevance_score === "number"
-              ? Math.round(lead.relevance_score)
-              : null,
-          notes: lead?.notes || "",
-          phone: lead?.phone || "",
-          summary: lead?.summary || "",
-          sources: Array.isArray(lead?.sources) ? lead.sources : [],
-        }))
-      : [];
+    const notes = typeof parsedRecord?.notes === "string" ? parsedRecord.notes : "";
+    const parsedLeads = Array.isArray(parsedRecord?.leads) ? parsedRecord.leads : [];
+    const rawLeads: Lead[] = parsedLeads.map((lead) => {
+      const leadRecord =
+        lead && typeof lead === "object"
+          ? (lead as Record<string, unknown>)
+          : {};
+      const rawSources = Array.isArray(leadRecord.sources) ? leadRecord.sources : [];
+      return {
+        name: typeof leadRecord.name === "string" ? leadRecord.name : "Unknown",
+        role: typeof leadRecord.role === "string" ? leadRecord.role : "Unknown",
+        company: typeof leadRecord.company === "string" ? leadRecord.company : "Unknown",
+        location: typeof leadRecord.location === "string" ? leadRecord.location : "",
+        email: typeof leadRecord.email === "string" ? leadRecord.email : "",
+        linkedinUrl:
+          typeof leadRecord.linkedin_url === "string"
+            ? leadRecord.linkedin_url
+            : typeof leadRecord.linkedinUrl === "string"
+              ? leadRecord.linkedinUrl
+              : "",
+        relevanceScore:
+          typeof leadRecord.relevance_score === "number"
+            ? Math.round(leadRecord.relevance_score)
+            : null,
+        notes: typeof leadRecord.notes === "string" ? leadRecord.notes : "",
+        phone: typeof leadRecord.phone === "string" ? leadRecord.phone : "",
+        summary: typeof leadRecord.summary === "string" ? leadRecord.summary : "",
+        sources: rawSources.filter(
+          (source): source is LeadSource =>
+            !!source &&
+            typeof source === "object" &&
+            typeof (source as Record<string, unknown>).title === "string" &&
+            typeof (source as Record<string, unknown>).url === "string"
+        ),
+      };
+    });
     const leads = rawLeads.filter((lead) => {
       const email = lead.email?.toLowerCase() || "";
       return email && email !== "unknown";

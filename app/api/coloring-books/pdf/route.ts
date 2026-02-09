@@ -6,7 +6,7 @@ export async function POST(req: Request) {
   let body;
   try {
     body = await req.json();
-  } catch (err) {
+  } catch {
     return NextResponse.json(
       { error: "Failed to parse request JSON. The PDF might be too large for the current server configuration." },
       { status: 400 }

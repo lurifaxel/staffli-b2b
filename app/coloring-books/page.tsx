@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { jsPDF } from "jspdf";
 
 type Lead = {
@@ -39,6 +39,16 @@ type BookImage = {
 type VersionRef = {
   pageIndex: number;
   versionId: string;
+};
+
+type ColoringBookRecord = {
+  id: string;
+  lead_id: number | null;
+  organization: string;
+  theme_prompt?: string | null;
+  style_prompt?: string | null;
+  structure?: BookImage[];
+  updated_at: string;
 };
 
 const PROMPT_COUNT = 24;
@@ -145,6 +155,7 @@ export default function ColoringBooksPage() {
   const [downloadFilename, setDownloadFilename] = useState<string | null>(null);
   const [supabasePdfUrl, setSupabasePdfUrl] = useState<string | null>(null);
   const [imageProvider, setImageProvider] = useState<ImageProvider>("gemini");
+  const handleSaveBookRef = useRef<() => Promise<void>>(async () => { });
   const [bookId, setBookId] = useState(() => {
     if (typeof window === "undefined") return "";
     const params = new URLSearchParams(window.location.search);
@@ -156,7 +167,7 @@ export default function ColoringBooksPage() {
     );
   });
 
-  const [existingBooks, setExistingBooks] = useState<any[]>([]);
+  const [existingBooks, setExistingBooks] = useState<ColoringBookRecord[]>([]);
   const [loadingBooks, setLoadingBooks] = useState(false);
 
   // Save last worked on book ID
@@ -181,7 +192,7 @@ export default function ColoringBooksPage() {
       }
     };
     void loadInitialBook();
-  }, []); // Only on mount
+  }, [bookId]);
 
   useEffect(() => {
     const syncFromLocation = () => {
@@ -234,7 +245,7 @@ export default function ColoringBooksPage() {
     }
   }, [leads, selectedLeadId]);
 
-  const loadExistingBooks = async (criteria: { organization?: string; leadId?: number }) => {
+  const loadExistingBooks = useCallback(async (criteria: { organization?: string; leadId?: number }) => {
     if (!criteria.organization && !criteria.leadId) return;
     setLoadingBooks(true);
     try {
@@ -252,22 +263,23 @@ export default function ColoringBooksPage() {
     } finally {
       setLoadingBooks(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (organization || selectedLeadId) {
       void loadExistingBooks({ organization, leadId: selectedLeadId ?? undefined });
     }
-  }, [organization, selectedLeadId]);
+  }, [organization, selectedLeadId, loadExistingBooks]);
 
-  const handleSelectBook = (book: any) => {
+  const handleSelectBook = (book: ColoringBookRecord) => {
     setBookId(book.id);
     setOrganization(book.organization);
     setSelectedLeadId(book.lead_id);
     setThemePrompt(book.theme_prompt || "");
     setStylePrompt(book.style_prompt || "");
-    setImages(book.structure || []);
-    setSelectedImageId(book.structure?.[0]?.id || null);
+    const structure = Array.isArray(book.structure) ? book.structure : [];
+    setImages(structure);
+    setSelectedImageId(structure[0]?.id || null);
     setSaveStatus(`Loaded book: ${new Date(book.updated_at).toLocaleString()}`);
   };
 
@@ -426,7 +438,6 @@ export default function ColoringBooksPage() {
       for (let index = 0; index < images.length; index += 1) {
         setCurrentlyGeneratingIndex(index);
         setImageStatus(`Generating image ${index + 1} of ${images.length}...`);
-        // eslint-disable-next-line no-await-in-loop
         await generateImageForIndex(index);
       }
       setImageStatus("All 24 images generated and stored in Supabase.");
@@ -689,7 +700,7 @@ export default function ColoringBooksPage() {
 
       if ((e.metaKey || e.ctrlKey) && e.key === "s") {
         e.preventDefault();
-        void handleSaveBook();
+        void handleSaveBookRef.current();
         return;
       }
 
@@ -769,7 +780,7 @@ export default function ColoringBooksPage() {
     setEditModalOpen(true);
   };
 
-  const handleSaveBook = async () => {
+  const handleSaveBook = useCallback(async () => {
     if (!organization.trim() || savingBook) {
       if (!organization.trim()) {
         setSaveStatus("Organization name is required to save.");
@@ -803,7 +814,11 @@ export default function ColoringBooksPage() {
     } finally {
       setSavingBook(false);
     }
-  };
+  }, [organization, savingBook, bookId, selectedLeadId, themePrompt, stylePrompt, images, loadExistingBooks]);
+
+  useEffect(() => {
+    handleSaveBookRef.current = handleSaveBook;
+  }, [handleSaveBook]);
 
   const handleNewBook = () => {
     setBookId(globalThis.crypto?.randomUUID?.() || `book-${Date.now()}`);
@@ -833,16 +848,19 @@ export default function ColoringBooksPage() {
     const boxOpacity = 0.75;
     // ----------------------------------
 
-    // Apply transparency to the box fill
-    // Note: We use any here because GState types are sometimes missing in standard doc definitions
-    const gState = new (doc as any).GState({ opacity: boxOpacity });
-    doc.setGState(gState);
+    // Apply transparency to the box fill via jsPDF's runtime GState API.
+    const gStateDoc = doc as jsPDF & {
+      GState: new (options: { opacity: number }) => unknown;
+      setGState: (state: unknown) => void;
+    };
+    const gState = new gStateDoc.GState({ opacity: boxOpacity });
+    gStateDoc.setGState(gState);
 
     // Draw the box (F = fill, D = draw/border)
     doc.rect(boxX, boxY, boxWidth, boxHeight, "FD");
 
     // Reset opacity to 1.0 for the text and subsequent pages
-    doc.setGState(new (doc as any).GState({ opacity: 1.0 }));
+    gStateDoc.setGState(new gStateDoc.GState({ opacity: 1.0 }));
 
     doc.setTextColor(15, 23, 42);
 
@@ -1128,6 +1146,9 @@ export default function ColoringBooksPage() {
                     Linked to lead #{selectedLeadId}.
                   </p>
                 ) : null}
+                {loadingBooks ? (
+                  <p className="text-xs text-slate-500">Loading books...</p>
+                ) : null}
 
                 {existingBooks.length > 0 && (
                   <div className="mt-4 pt-4 border-t border-slate-100">
@@ -1377,6 +1398,7 @@ export default function ColoringBooksPage() {
                           <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white relative sm:h-12 sm:w-12">
                             {activeVersion ? (
                               <div className="relative h-full w-full">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
                                   src={activeVersion.url}
                                   alt={`Preview ${index + 1}`}
@@ -1446,6 +1468,7 @@ export default function ColoringBooksPage() {
                         <div className="mt-3 aspect-square w-full overflow-hidden rounded border border-slate-200 bg-white relative">
                           {activeVersion ? (
                             <div className="relative h-full w-full">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={activeVersion.url}
                                 alt={`Coloring page ${selectedIndex + 1}`}
@@ -1612,6 +1635,7 @@ export default function ColoringBooksPage() {
                                       }`}
                                   >
                                     <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-50">
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
                                       <img
                                         src={version.url}
                                         alt={`Attempt ${versionIndex + 1}`}
@@ -1771,6 +1795,7 @@ export default function ColoringBooksPage() {
                                     : "border-slate-200 hover:border-slate-400 hover:scale-[0.98] grayscale-[0.3] hover:grayscale-0"
                                   }`}
                               >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
                                   src={version.url}
                                   alt={`Page ${activePickerPageIndex + 1} attempt ${index + 1}`}

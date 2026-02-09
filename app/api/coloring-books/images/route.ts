@@ -56,8 +56,6 @@ export async function POST(req: Request) {
     const bookId = typeof body?.bookId === "string" ? body.bookId : "";
     const prompt = typeof body?.prompt === "string" ? body.prompt : "";
     const stylePrompt = typeof body?.stylePrompt === "string" ? body.stylePrompt : "";
-    const organization =
-      typeof body?.organization === "string" ? body.organization : "";
     const index = Number(body?.index);
     const provider = getProvider(body?.provider);
 

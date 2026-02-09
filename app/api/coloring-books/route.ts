@@ -30,7 +30,7 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: "Missing criteria" }, { status: 400 });
     }
 
-    const { data, error } = await query.order("updated_at", { ascending: false });
+    const { data } = await query.order("updated_at", { ascending: false });
 
     const books = (data || []).map(book => ({
         ...book,

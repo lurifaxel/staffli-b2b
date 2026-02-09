@@ -7,6 +7,20 @@ import { isMockMode } from "@/app/lib/mockMode";
 const EDIT_MODEL = "gemini-3-pro-image-preview";
 const OPENAI_IMAGE_MODEL = "gpt-image-1.5";
 
+type GeminiImagePart = {
+    inlineData?: {
+        data?: string;
+    };
+};
+
+type GeminiGenerateContentResult = {
+    candidates?: Array<{
+        content?: {
+            parts?: GeminiImagePart[];
+        };
+    }>;
+};
+
 export async function POST(req: Request) {
     try {
         const body = await req.json().catch(() => null);
@@ -197,7 +211,7 @@ export async function POST(req: Request) {
             return text;
         })();
 
-        // Using any to bypass SDK type limitations for the preview model
+        // SDK types currently miss image response modalities for this preview model.
         const result = (await ai.models.generateContent({
             model: EDIT_MODEL,
             contents: [
@@ -213,13 +227,13 @@ export async function POST(req: Request) {
                 }
             ],
             config: {
-                // @ts-ignore
+                // @ts-expect-error responseModalities is supported at runtime for this model.
                 responseModalities: ["TEXT", "IMAGE"],
             }
-        })) as any;
+        })) as GeminiGenerateContentResult;
 
         const parts = result.candidates?.[0]?.content?.parts;
-        const imagePart = parts?.find((p: any) => p.inlineData);
+        const imagePart = parts?.find((part) => Boolean(part.inlineData?.data));
 
         if (!imagePart || !imagePart.inlineData?.data) {
             console.error("No image returned from editing model. Response:", JSON.stringify(result, null, 2));

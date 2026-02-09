@@ -7,6 +7,7 @@
 //    └─ INBOX.archive
 //    └─ INBOX.Spam
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const imap = require('imap-simple');
 
 const config = {

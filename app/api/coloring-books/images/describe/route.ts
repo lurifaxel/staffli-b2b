@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
-import { isMockMode } from "@/app/lib/mockMode";
 
 export async function POST(req: Request) {
     try {

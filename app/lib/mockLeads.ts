@@ -323,7 +323,7 @@ export const importMockLeads = (csvText: string): ImportResult => {
     }
 
     const updates: Partial<MockLead> = {};
-    const fields: (keyof LeadImport)[] = [
+    const fields = [
       "name",
       "role",
       "company",
@@ -333,16 +333,16 @@ export const importMockLeads = (csvText: string): ImportResult => {
       "notes",
       "summary",
       "phone",
-    ];
+    ] as const;
 
 
     fields.forEach((field) => {
       const incoming = lead[field];
-      const current = existing[field] as string | null | undefined;
+      const current = existing[field];
       if (!isBlank(current) || isBlank(incoming)) {
         return;
       }
-      updates[field as keyof MockLead] = (incoming ?? undefined) as any;
+      updates[field] = incoming ?? undefined;
     });
 
 

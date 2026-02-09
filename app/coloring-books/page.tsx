@@ -36,6 +36,11 @@ type BookImage = {
   activeVersionId?: string;
 };
 
+type VersionRef = {
+  pageIndex: number;
+  versionId: string;
+};
+
 const PROMPT_COUNT = 24;
 
 async function arrayBufferToBase64(buffer: ArrayBuffer): Promise<string> {
@@ -122,8 +127,9 @@ export default function ColoringBooksPage() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editPrompt, setEditPrompt] = useState("");
-  const [editBaseVersionId, setEditBaseVersionId] = useState<string | null>(null);
-  const [editReferenceVersionId, setEditReferenceVersionId] = useState<string | null>(null);
+  const [editSlotOneRef, setEditSlotOneRef] = useState<VersionRef | null>(null);
+  const [editSlotTwoRef, setEditSlotTwoRef] = useState<VersionRef | null>(null);
+  const [editPickerPageIndex, setEditPickerPageIndex] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [describingImage, setDescribingImage] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -456,22 +462,72 @@ export default function ColoringBooksPage() {
     }
   };
 
+  const resolveVersionRef = (ref: VersionRef | null) => {
+    if (!ref) return null;
+    const page = images[ref.pageIndex];
+    if (!page) return null;
+    const versionIndex = page.versions.findIndex((version) => version.id === ref.versionId);
+    if (versionIndex === -1) return null;
+    return {
+      page,
+      pageIndex: ref.pageIndex,
+      version: page.versions[versionIndex],
+      versionIndex,
+    };
+  };
+
+  const versionRefLabel = (ref: VersionRef | null) => {
+    const resolved = resolveVersionRef(ref);
+    if (!resolved) return "Not selected";
+    return `P${resolved.pageIndex + 1} / V${resolved.versionIndex + 1}`;
+  };
+
+  const handlePickEditSlot = (pageIndex: number, versionId: string) => {
+    const selectedRef = { pageIndex, versionId };
+    const isSlotOne =
+      editSlotOneRef?.pageIndex === pageIndex && editSlotOneRef?.versionId === versionId;
+    const isSlotTwo =
+      editSlotTwoRef?.pageIndex === pageIndex && editSlotTwoRef?.versionId === versionId;
+
+    if (isSlotTwo) {
+      setEditSlotTwoRef(null);
+      return;
+    }
+
+    if (isSlotOne) {
+      setEditSlotOneRef(editSlotTwoRef);
+      setEditSlotTwoRef(null);
+      return;
+    }
+
+    if (!editSlotOneRef) {
+      setEditSlotOneRef(selectedRef);
+      return;
+    }
+
+    if (!editSlotTwoRef) {
+      setEditSlotTwoRef(selectedRef);
+      return;
+    }
+
+    setEditSlotTwoRef(selectedRef);
+  };
+
   const handleEditSubmit = async () => {
     const selectedIndex = images.findIndex((item) => item.id === selectedImageId);
     if (regeneratingIndex !== null || !editPrompt.trim() || selectedIndex === -1) return;
-    const item = images[selectedIndex];
-    if (!item) return;
-
-    const baseVersion =
-      item.versions.find((v) => v.id === editBaseVersionId) ||
-      item.versions.find((v) => v.id === item.activeVersionId);
-    if (!baseVersion) {
+    const baseSelection = resolveVersionRef(editSlotOneRef);
+    if (!baseSelection) {
       setImageStatus("Generate an image first before editing.");
       return;
     }
+
+    const referenceSelection = resolveVersionRef(editSlotTwoRef);
     const referenceVersion =
-      editReferenceVersionId && editReferenceVersionId !== baseVersion.id
-        ? item.versions.find((v) => v.id === editReferenceVersionId)
+      referenceSelection &&
+      !(referenceSelection.pageIndex === baseSelection.pageIndex &&
+        referenceSelection.version.id === baseSelection.version.id)
+        ? referenceSelection.version
         : undefined;
 
     setIsEditing(true);
@@ -487,7 +543,7 @@ export default function ColoringBooksPage() {
           bookId,
           index: selectedIndex,
           prompt: editPrompt,
-          baseStoragePath: baseVersion.storagePath,
+          baseStoragePath: baseSelection.version.storagePath,
           referenceStoragePath: referenceVersion?.storagePath,
           provider: imageProvider,
         }),
@@ -509,8 +565,8 @@ export default function ColoringBooksPage() {
 
       setImageStatus(`Edited version created for page ${selectedIndex + 1}.`);
       setEditPrompt("");
-      setEditBaseVersionId(null);
-      setEditReferenceVersionId(null);
+      setEditSlotOneRef(null);
+      setEditSlotTwoRef(null);
     } catch (err) {
       setImageStatus(err instanceof Error ? err.message : "Edit failed.");
     } finally {
@@ -700,8 +756,16 @@ export default function ColoringBooksPage() {
     const baseVersion =
       item.versions.find((version) => version.id === item.activeVersionId) ||
       item.versions[0];
-    setEditBaseVersionId(baseVersion?.id ?? null);
-    setEditReferenceVersionId(null);
+    setEditSlotOneRef(
+      baseVersion
+        ? {
+          pageIndex: selectedIndex,
+          versionId: baseVersion.id,
+        }
+        : null
+    );
+    setEditSlotTwoRef(null);
+    setEditPickerPageIndex(selectedIndex);
     setEditModalOpen(true);
   };
 
@@ -1608,84 +1672,130 @@ export default function ColoringBooksPage() {
             <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
               <h2 className="text-lg font-semibold text-slate-800">Edit Image</h2>
               <p className="text-sm text-slate-500 mt-1">
-                Describe the changes you want to make to this page. You can refer to **Image 1** and **Image 2** in your prompt.
+                Describe the changes you want to make. Click attempts in order: first click is Image 1, second click is Image 2.
               </p>
               <div className="mt-4">
-                <p className="text-xs font-medium text-slate-700 mb-2 px-1">Select Image 1 & Image 2</p>
-                <div className="grid grid-cols-4 gap-2 max-h-[320px] overflow-y-auto p-1 scrollbar-thin scrollbar-thumb-slate-200">
-                  {(() => {
-                    const item = images[selectedIndex];
-                    const versions = item?.versions ?? [];
-                    return versions.map((version, index) => {
-                      const isBase = editBaseVersionId === version.id;
-                      const isRef = editReferenceVersionId === version.id;
-
-                      return (
+                <p className="text-xs font-medium text-slate-700 mb-2 px-1">Pick attempts from any page</p>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-blue-600">Image 1</span>
                         <button
-                          key={version.id}
                           type="button"
                           onClick={() => {
-                            if (isBase) {
-                              setEditBaseVersionId(null);
-                            } else if (isRef) {
-                              setEditReferenceVersionId(null);
-                            } else {
-                              if (!editBaseVersionId) {
-                                setEditBaseVersionId(version.id);
-                              } else if (!editReferenceVersionId) {
-                                setEditReferenceVersionId(version.id);
-                              } else {
-                                // Default to replacing reference if both are selected
-                                setEditReferenceVersionId(version.id);
-                              }
-                            }
+                            setEditSlotOneRef(editSlotTwoRef);
+                            setEditSlotTwoRef(null);
                           }}
-                          className={`group relative aspect-square rounded-xl overflow-hidden border-2 transition-all duration-200 ${isBase
-                            ? "border-blue-500 ring-2 ring-blue-500/20 scale-[0.98] shadow-lg shadow-blue-500/10"
-                            : isRef
-                              ? "border-purple-500 ring-2 ring-purple-500/20 scale-[0.98] shadow-lg shadow-purple-500/10"
-                              : "border-slate-200 hover:border-slate-400 hover:scale-[0.98] grayscale-[0.3] hover:grayscale-0"
-                            }`}
+                          className="text-[10px] text-slate-400 hover:text-slate-600"
                         >
-                          <img
-                            src={version.url}
-                            alt={`Version ${index + 1}`}
-                            className="w-full h-full object-cover"
-                          />
-                          <div className={`absolute inset-x-0 bottom-0 p-1 text-[9px] font-medium text-white transition-opacity ${isBase || isRef ? "bg-black/40 backdrop-blur-sm opacity-100" : "bg-black/20 opacity-0 group-hover:opacity-100"
-                            }`}>
-                            V{index + 1}
-                          </div>
-
-                          {isBase && (
-                            <div className="absolute top-1 left-1 bg-blue-500 text-white text-[8px] px-1.5 py-0.5 rounded-full font-bold shadow-md uppercase tracking-wider">
-                              Image 1
-                            </div>
-                          )}
-                          {isRef && (
-                            <div className="absolute top-1 left-1 bg-purple-500 text-white text-[8px] px-1.5 py-0.5 rounded-full font-bold shadow-md uppercase tracking-wider">
-                              Image 2
-                            </div>
-                          )}
-
-                          {/* Hover state for non-selected items */}
-                          {!isBase && !isRef && (
-                            <div className="absolute inset-0 bg-white/0 group-hover:bg-white/10 transition-colors pointer-events-none" />
-                          )}
+                          Clear
                         </button>
+                      </div>
+                      <div>{versionRefLabel(editSlotOneRef)}</div>
+                    </div>
+                    <div className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-purple-600">Image 2</span>
+                        <button
+                          type="button"
+                          onClick={() => setEditSlotTwoRef(null)}
+                          className="text-[10px] text-slate-400 hover:text-slate-600"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                      <div>{versionRefLabel(editSlotTwoRef)}</div>
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const pagesWithAttempts = images
+                      .map((item, pageIndex) => ({
+                        pageIndex,
+                        attemptCount: item.versions.length,
+                      }))
+                      .filter((entry) => entry.attemptCount > 0);
+
+                    if (!pagesWithAttempts.length) {
+                      return (
+                        <div className="mt-3 rounded border border-dashed border-slate-300 bg-white p-3 text-xs text-slate-400">
+                          No attempts available yet.
+                        </div>
                       );
-                    });
+                    }
+
+                    const activePickerPageIndex = pagesWithAttempts.some(
+                      (entry) => entry.pageIndex === editPickerPageIndex
+                    )
+                      ? editPickerPageIndex
+                      : pagesWithAttempts[0].pageIndex;
+                    const versions = images[activePickerPageIndex]?.versions ?? [];
+
+                    return (
+                      <>
+                        <div className="mt-3 flex flex-wrap gap-1">
+                          {pagesWithAttempts.map((entry) => (
+                            <button
+                              key={entry.pageIndex}
+                              type="button"
+                              onClick={() => setEditPickerPageIndex(entry.pageIndex)}
+                              className={`rounded border px-2 py-1 text-[10px] ${entry.pageIndex === activePickerPageIndex
+                                ? "border-slate-400 bg-white text-slate-700"
+                                : "border-slate-200 bg-slate-100 text-slate-500 hover:bg-white"
+                                }`}
+                            >
+                              Page {entry.pageIndex + 1} ({entry.attemptCount})
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="mt-3 grid grid-cols-4 gap-2 max-h-[320px] overflow-y-auto p-1">
+                          {versions.map((version, index) => {
+                            const isSlotOne =
+                              editSlotOneRef?.pageIndex === activePickerPageIndex &&
+                              editSlotOneRef?.versionId === version.id;
+                            const isSlotTwo =
+                              editSlotTwoRef?.pageIndex === activePickerPageIndex &&
+                              editSlotTwoRef?.versionId === version.id;
+
+                            return (
+                              <button
+                                key={version.id}
+                                type="button"
+                                onClick={() => handlePickEditSlot(activePickerPageIndex, version.id)}
+                                className={`group relative aspect-square overflow-hidden rounded-xl border-2 transition-all duration-200 ${isSlotOne
+                                  ? "border-blue-500 ring-2 ring-blue-500/20 scale-[0.98] shadow-lg shadow-blue-500/10"
+                                  : isSlotTwo
+                                    ? "border-purple-500 ring-2 ring-purple-500/20 scale-[0.98] shadow-lg shadow-purple-500/10"
+                                    : "border-slate-200 hover:border-slate-400 hover:scale-[0.98] grayscale-[0.3] hover:grayscale-0"
+                                  }`}
+                              >
+                                <img
+                                  src={version.url}
+                                  alt={`Page ${activePickerPageIndex + 1} attempt ${index + 1}`}
+                                  className="h-full w-full object-cover"
+                                />
+                                <div className="absolute inset-x-0 bottom-0 bg-black/40 p-1 text-[9px] font-medium text-white backdrop-blur-sm">
+                                  P{activePickerPageIndex + 1} V{index + 1}
+                                </div>
+                                {isSlotOne ? (
+                                  <div className="absolute left-1 top-1 rounded-full bg-blue-500 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-white shadow-md">
+                                    Image 1
+                                  </div>
+                                ) : null}
+                                {isSlotTwo ? (
+                                  <div className="absolute left-1 top-1 rounded-full bg-purple-500 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-white shadow-md">
+                                    Image 2
+                                  </div>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
                   })()}
-                </div>
-                <div className="mt-2 flex gap-4 px-1">
-                  <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
-                    <div className="w-2 h-2 rounded-full bg-blue-500" />
-                    Image 1 (Base)
-                  </div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
-                    <div className="w-2 h-2 rounded-full bg-purple-500" />
-                    Image 2 (Ref)
-                  </div>
                 </div>
               </div>
               <textarea
@@ -1739,7 +1849,7 @@ export default function ColoringBooksPage() {
                 <button
                   type="button"
                   onClick={() => void handleEditSubmit()}
-                  disabled={!editPrompt.trim() || isEditing}
+                  disabled={!editPrompt.trim() || isEditing || !resolveVersionRef(editSlotOneRef)}
                   className="rounded-lg bg-slate-900 px-6 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-50 flex items-center gap-2 transition-all"
                 >
                   {isEditing && (

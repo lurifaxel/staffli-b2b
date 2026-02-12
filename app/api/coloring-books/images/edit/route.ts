@@ -227,7 +227,6 @@ export async function POST(req: Request) {
                 }
             ],
             config: {
-                // @ts-expect-error responseModalities is supported at runtime for this model.
                 responseModalities: ["TEXT", "IMAGE"],
             }
         })) as GeminiGenerateContentResult;

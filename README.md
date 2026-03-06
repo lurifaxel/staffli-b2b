@@ -18,6 +18,7 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 * **Lead Management:** AI parses results into clean JSON. Users can add comments and store notes on leads in the database.
 * **Organization Insights:** Save club descriptions and fan motif notes tied to lead companies.
 * **CSV Import:** Upload CSVs to add new leads and enrich existing records without creating duplicates.
+* **Lead image attempts:** In the lead email composer you can write a custom image prompt, generate multiple attempts, switch between attempts, and delete attempts you do not want to keep.
 
 ### 3. 📂 Cloud Asset Management
 
@@ -31,7 +32,7 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
     * **Theme prompt:** Provide a starter instruction to auto-generate 24 cohesive prompts.
     * **Style prompt (Global):** Set a global style that is automatically appended to every individual page's prompt for visual consistency.
 * **Version Management:** Regenerate specific pages to create multiple attempts and delete unwanted versions directly from the UI.
-* **AI Image Gen:** Uses Google **Imagen 4 (Fast)** models for high-speed, specialized coloring book art.
+* **AI Image Gen:** Uses Google **Imagen 4** models for specialized coloring book art.
 * **Drag-and-drop ordering:** Reorder pages before export.
 * **PDF export:** Consolidate selected versions into a square PDF and store it in Supabase for download.
 * **💡 Multimodal Image Editing:** When editing with a reference image, use these patterns:

@@ -43,6 +43,12 @@ type LeadImage = {
   created_at: string;
 };
 
+type LeadImagesResponse = {
+  image: LeadImage | null;
+  images?: LeadImage[];
+  error?: string;
+};
+
 type ImageProvider = "gemini" | "openai";
 
 type SortKey =
@@ -125,6 +131,8 @@ export default function LeadsPage() {
   const [emailHtml, setEmailHtml] = useState("");
   const [emailFormat, setEmailFormat] = useState<"text" | "html">("text");
   const [leadImage, setLeadImage] = useState<LeadImage | null>(null);
+  const [leadImageAttempts, setLeadImageAttempts] = useState<LeadImage[]>([]);
+  const [leadImagePrompt, setLeadImagePrompt] = useState("");
   const [loadingLeadImage, setLoadingLeadImage] = useState(false);
   const [generatingLeadImage, setGeneratingLeadImage] = useState(false);
   const [leadImageStatus, setLeadImageStatus] = useState<string | null>(null);
@@ -196,6 +204,8 @@ export default function LeadsPage() {
     setComposerStatus(null);
     setLeadImage(null);
     setLeadImageStatus(null);
+    setLeadImageAttempts([]);
+    setLeadImagePrompt("");
     setComposerLoading(true);
     try {
       const res = await fetch("/api/email-template", {
@@ -229,6 +239,8 @@ export default function LeadsPage() {
     setComposerStatus(null);
     setLeadImage(null);
     setLeadImageStatus(null);
+    setLeadImageAttempts([]);
+    setLeadImagePrompt("");
   };
 
   const loadLeadImage = async (leadId: number) => {
@@ -236,11 +248,14 @@ export default function LeadsPage() {
     setLeadImageStatus(null);
     try {
       const res = await fetch(`/api/lead-images?leadId=${leadId}`);
-      const payload = await res.json();
+      const payload = (await res.json()) as LeadImagesResponse;
       if (!res.ok) {
         throw new Error(payload?.error || "Failed to load lead image.");
       }
+      const images = payload?.images ?? (payload?.image ? [payload.image] : []);
+      setLeadImageAttempts(images);
       setLeadImage(payload?.image ?? null);
+      setLeadImagePrompt(payload?.image?.prompt ?? "");
     } catch (err) {
       setLeadImageStatus(
         err instanceof Error ? err.message : "Lead image load failed."
@@ -263,19 +278,67 @@ export default function LeadsPage() {
         body: JSON.stringify({
           leadId: composerLead.id,
           provider: leadImageProvider,
+          prompt: leadImagePrompt.trim(),
         }),
       });
-      const payload = await res.json();
+      const payload = (await res.json()) as LeadImagesResponse;
       if (!res.ok) {
         throw new Error(payload?.error || "Failed to generate image.");
       }
-      setLeadImage(payload?.image ?? null);
+      const createdImage = payload?.image ?? null;
+      if (!createdImage) {
+        throw new Error("No image returned from generation.");
+      }
+      setLeadImage(createdImage);
+      setLeadImagePrompt(createdImage.prompt);
+      setLeadImageAttempts((prev) => [createdImage, ...prev]);
     } catch (err) {
       setLeadImageStatus(
         err instanceof Error ? err.message : "Image generation failed."
       );
     } finally {
       setGeneratingLeadImage(false);
+    }
+  };
+
+  const handleSelectLeadImageAttempt = (imageId: number) => {
+    const selectedImage = leadImageAttempts.find((item) => item.id === imageId) ?? null;
+    setLeadImage(selectedImage);
+    setLeadImagePrompt(selectedImage?.prompt ?? "");
+  };
+
+  const handleDeleteLeadImageAttempt = async (imageId: number) => {
+    if (!composerLead?.id) {
+      return;
+    }
+    setLeadImageStatus(null);
+    try {
+      const res = await fetch("/api/lead-images", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadId: composerLead.id,
+          imageId,
+        }),
+      });
+      const payload = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(payload?.error || "Failed to delete image attempt.");
+      }
+      setLeadImageAttempts((prev) => {
+        const next = prev.filter((item) => item.id !== imageId);
+        const stillSelected = next.find((item) => item.id === leadImage?.id) ?? null;
+        setLeadImage(stillSelected ?? next[0] ?? null);
+        if (!stillSelected) {
+          setLeadImagePrompt((stillSelected ?? next[0])?.prompt ?? "");
+        }
+        return next;
+      });
+      setLeadImageStatus("Image attempt deleted.");
+    } catch (err) {
+      setLeadImageStatus(
+        err instanceof Error ? err.message : "Failed to delete image attempt."
+      );
     }
   };
 
@@ -826,6 +889,15 @@ export default function LeadsPage() {
                           {leadImageStatus}
                         </p>
                       ) : null}
+                      <label className="mt-3 grid gap-1 text-xs text-slate-600">
+                        Bildprompt
+                        <textarea
+                          value={leadImagePrompt}
+                          onChange={(event) => setLeadImagePrompt(event.target.value)}
+                          placeholder="Skriv en egen prompt för bilden..."
+                          className="min-h-[72px] rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+                        />
+                      </label>
                       {loadingLeadImage ? (
                         <p className="mt-2 text-xs text-slate-500">
                           Loading lead image...
@@ -856,6 +928,12 @@ export default function LeadsPage() {
                             </div>
                             <div>
                               <span className="font-semibold text-slate-700">
+                                Model:
+                              </span>{" "}
+                              {leadImage.model}
+                            </div>
+                            <div>
+                              <span className="font-semibold text-slate-700">
                                 Stored:
                               </span>{" "}
                               {formatDateTime(leadImage.created_at)}
@@ -867,6 +945,40 @@ export default function LeadsPage() {
                           No image generated yet for this lead.
                         </p>
                       )}
+                      {leadImageAttempts.length ? (
+                        <div className="mt-3 space-y-2">
+                          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
+                            Attempts
+                          </p>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {leadImageAttempts.map((attempt, index) => (
+                              <div
+                                key={attempt.id}
+                                className={`rounded border p-2 text-xs ${
+                                  leadImage?.id === attempt.id
+                                    ? "border-slate-900 bg-slate-100"
+                                    : "border-slate-200 bg-white"
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectLeadImageAttempt(attempt.id)}
+                                  className="w-full text-left text-slate-700"
+                                >
+                                  Attempt {leadImageAttempts.length - index} • {formatDateTime(attempt.created_at)}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteLeadImageAttempt(attempt.id)}
+                                  className="mt-2 text-red-600 hover:text-red-700"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
                     </div>
                     {emailFormat === "html" ? (
                       <div className="rounded border border-slate-200 bg-slate-50 p-3 text-sm">

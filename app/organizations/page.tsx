@@ -12,6 +12,7 @@ type LeadSource = {
 type Organization = {
   name: string;
   description?: string | null;
+  fanbaseComparison?: string | null;
   fanMotifs?: string | null;
   content?: string | null;
   sources?: LeadSource[];
@@ -239,7 +240,9 @@ export default function OrganizationsPage() {
 
   const updateOrganization = async (
     name: string,
-    updates: Partial<Pick<Organization, "description" | "fanMotifs" | "content">>
+    updates: Partial<
+      Pick<Organization, "description" | "fanbaseComparison" | "fanMotifs" | "content">
+    >
   ) => {
     setSavingOrgs((prev) => new Set(prev).add(name));
     try {
@@ -254,6 +257,7 @@ export default function OrganizationsPage() {
         body: JSON.stringify({
           name,
           description: nextOrg.description,
+          fanbaseComparison: nextOrg.fanbaseComparison,
           fanMotifs: nextOrg.fanMotifs,
           content: nextOrg.content,
         }),
@@ -283,7 +287,9 @@ export default function OrganizationsPage() {
 
   const debouncedUpdate = (
     name: string,
-    updates: Partial<Pick<Organization, "description" | "fanMotifs" | "content">>
+    updates: Partial<
+      Pick<Organization, "description" | "fanbaseComparison" | "fanMotifs" | "content">
+    >
   ) => {
     // Immediate local state update for snappy UI
     setOrganizations((prev: Organization[]) =>
@@ -433,7 +439,7 @@ export default function OrganizationsPage() {
                         className="w-full min-h-[300px] rounded border border-slate-300 bg-white px-3 py-2 text-xs font-mono leading-relaxed focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
                         value={
                           org.content ||
-                          `### Description\n${org.description || ""}\n\n### Fan Motifs\n${org.fanMotifs || ""}\n\n### Sources\n${(org.sources || []).map(s => `- [${s.title}](${s.url})`).join("\n")}`
+                          `### Description\n${org.description || ""}\n\n### Fanbase Comparison\n${org.fanbaseComparison || ""}\n\n### Fan Motifs\n${org.fanMotifs || ""}\n\n### Sources\n${(org.sources || []).map(s => `- [${s.title}](${s.url})`).join("\n")}`
                         }
                         onChange={(e) =>
                           debouncedUpdate(org.name, {
@@ -470,6 +476,10 @@ export default function OrganizationsPage() {
                             <div>
                               <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Description:</div>
                               <div className="text-slate-600 leading-relaxed">{org.description || "No description yet."}</div>
+                            </div>
+                            <div>
+                              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Fanbase Comparison:</div>
+                              <div className="text-slate-600 leading-relaxed">{org.fanbaseComparison || "No fanbase comparison yet."}</div>
                             </div>
                             <div>
                               <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Motifs:</div>

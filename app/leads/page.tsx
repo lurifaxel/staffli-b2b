@@ -40,6 +40,7 @@ type LeadSource = {
 type Organization = {
   name: string;
   description?: string | null;
+  fanbaseComparison?: string | null;
   fanMotifs?: string | null;
   content?: string | null;
   sources?: LeadSource[];
@@ -164,9 +165,9 @@ export default function LeadsPage() {
   const [organizationResearchStatuses, setOrganizationResearchStatuses] = useState<
     Record<string, string>
   >({});
-  const [researchingOrganization, setResearchingOrganization] = useState<string | null>(
-    null
-  );
+  const [researchingOrganizations, setResearchingOrganizations] = useState<
+    Record<string, boolean>
+  >({});
   const [openOrganizationPeek, setOpenOrganizationPeek] = useState<string | null>(
     null
   );
@@ -332,7 +333,10 @@ export default function LeadsPage() {
       delete next[normalizedName];
       return next;
     });
-    setResearchingOrganization(normalizedName);
+    setResearchingOrganizations((prev) => ({
+      ...prev,
+      [normalizedName]: true,
+    }));
 
     try {
       const res = await fetch("/api/organizations/research", {
@@ -367,7 +371,11 @@ export default function LeadsPage() {
             : "Unable to run organization research.",
       }));
     } finally {
-      setResearchingOrganization(null);
+      setResearchingOrganizations((prev) => {
+        const next = { ...prev };
+        delete next[normalizedName];
+        return next;
+      });
     }
   }, []);
 
@@ -679,7 +687,7 @@ export default function LeadsPage() {
     const org = organizationsByName[normalizedCompany];
     const sourceLinks = Array.isArray(org?.sources) ? org.sources.slice(0, 3) : [];
     const hasCompany = Boolean(company?.trim());
-    const isResearching = researchingOrganization === normalizedCompany;
+    const isResearching = Boolean(researchingOrganizations[normalizedCompany]);
 
     return (
       <div className="absolute left-0 top-full z-20 w-[min(32rem,calc(100vw-4rem))] translate-y-2 rounded-lg border border-slate-200 bg-white p-4 shadow-xl">
@@ -744,6 +752,14 @@ export default function LeadsPage() {
               Fan motifs
             </p>
             <p className="mt-1 whitespace-pre-wrap">{org?.fanMotifs || "No fan motifs saved yet."}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+              Fanbase comparison
+            </p>
+            <p className="mt-1 whitespace-pre-wrap">
+              {org?.fanbaseComparison || "No fanbase comparison saved yet."}
+            </p>
           </div>
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">

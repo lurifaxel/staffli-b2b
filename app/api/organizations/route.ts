@@ -6,6 +6,8 @@ import { isMockMode } from "@/app/lib/mockMode";
 type Organization = {
   name: string;
   description?: string | null;
+  fanbaseComparison?: string | null;
+  fanMotifs?: string | null;
   content?: string | null;
   sources?: { title: string; url: string }[];
   updatedAt?: string | null;
@@ -60,7 +62,7 @@ export async function GET() {
 
   const { data: orgRows, error: orgError } = await supabase
     .from("organizations")
-    .select("name,description,fan_motifs,content,sources,updated_at");
+    .select("name,description,fanbase_comparison,fan_motifs,content,sources,updated_at");
 
   if (orgError) {
     return NextResponse.json({ error: orgError.message }, { status: 500 });
@@ -75,6 +77,7 @@ export async function GET() {
     return {
       name,
       description: existing?.description ?? null,
+      fanbaseComparison: existing?.fanbase_comparison ?? null,
       fanMotifs: existing?.fan_motifs ?? null,
       content: existing?.content ?? null,
       sources: Array.isArray(existing?.sources) ? existing?.sources : [],
@@ -100,7 +103,7 @@ export async function PUT(req: Request) {
   }
 
   const body = await req.json().catch(() => null);
-  const { name, description, fanMotifs, content } = body || {};
+  const { name, description, fanbaseComparison, fanMotifs, content } = body || {};
 
   if (!name) {
     return NextResponse.json(
@@ -111,11 +114,12 @@ export async function PUT(req: Request) {
 
   const { error } = await supabase.from("organizations").upsert(
     {
-      name,
-      description: description || null,
-      fan_motifs: fanMotifs || null,
-      content: content || null,
-      updated_at: new Date().toISOString(),
+        name,
+        description: description || null,
+        fanbase_comparison: fanbaseComparison || null,
+        fan_motifs: fanMotifs || null,
+        content: content || null,
+        updated_at: new Date().toISOString(),
     },
     { onConflict: "name" }
   );

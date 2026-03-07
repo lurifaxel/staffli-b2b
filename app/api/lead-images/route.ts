@@ -4,10 +4,8 @@ import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
 import { isMockMode } from "@/app/lib/mockMode";
 import { findMockLead } from "@/app/lib/mockLeads";
 
-// gemini-2.5-flash-image
-// gemini-3-pro-image-preview
-const GEMINI_IMAGE_MODEL = "gemini-3-pro-image-preview";
-const OPENAI_IMAGE_MODEL = "gpt-image-1.5";
+const GOOGLE_IMAGE_MODEL = "imagen-4.0-ultra-generate-001";
+const OPENAI_IMAGE_MODEL = "gpt-image-1";
 
 type ImageProvider = "gemini" | "openai";
 
@@ -70,10 +68,13 @@ export async function GET(req: Request) {
   }
 
   if (isMockMode()) {
-    const image = mockLeadImages
+    const images = mockLeadImages
       .filter((record) => record.lead_id === leadId)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
-    return NextResponse.json({ image });
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return NextResponse.json({
+      images,
+      image: images[0] ?? null,
+    });
   }
 
   const supabase = getSupabaseAdmin();
@@ -90,29 +91,31 @@ export async function GET(req: Request) {
       "id,lead_id,club_name,prompt,image_url,storage_path,model,created_at"
     )
     .eq("lead_id", leadId)
-    .order("created_at", { ascending: false })
-    .limit(1);
+    .order("created_at", { ascending: false });
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const image = (data?.[0] as LeadImageRecord | undefined) ?? null;
+  const images = (data as LeadImageRecord[] | null) ?? [];
 
-  return NextResponse.json({ image });
+  return NextResponse.json({
+    images,
+    image: images[0] ?? null,
+  });
 }
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const leadId = Number(body?.leadId);
   const provider = getProvider(body?.provider);
+  const requestedPrompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
 
   if (!leadId || Number.isNaN(leadId)) {
     return NextResponse.json({ error: "Missing lead id." }, { status: 400 });
   }
 
-  const selectedModel =
-    provider === "openai" ? OPENAI_IMAGE_MODEL : GEMINI_IMAGE_MODEL;
+  const selectedModel = provider === "openai" ? OPENAI_IMAGE_MODEL : GOOGLE_IMAGE_MODEL;
 
   if (isMockMode()) {
     const lead = findMockLead(leadId);
@@ -120,7 +123,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Lead not found." }, { status: 404 });
     }
     const clubName = lead.company?.trim() || "Okänd klubb";
-    const prompt = buildPrompt(clubName);
+    const prompt = requestedPrompt || buildPrompt(clubName);
     const record: MockImageRecord = {
       id: mockImageId++,
       lead_id: leadId,
@@ -154,7 +157,7 @@ export async function POST(req: Request) {
   }
 
   const clubName = lead.company?.trim() || "Okänd klubb";
-  const prompt = buildPrompt(clubName);
+  const prompt = requestedPrompt || buildPrompt(clubName);
   console.log(`[AI] Generating lead image for: ${clubName}
 - Provider: ${provider}
 - Prompt: ${prompt}`);
@@ -210,7 +213,7 @@ export async function POST(req: Request) {
     });
 
     const imageResponse = await ai.models.generateImages({
-      model: GEMINI_IMAGE_MODEL,
+      model: GOOGLE_IMAGE_MODEL,
       prompt,
       config: {
         numberOfImages: 1,
@@ -278,4 +281,64 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json({ image: record as LeadImageRecord });
+}
+
+export async function DELETE(req: Request) {
+  const body = await req.json().catch(() => null);
+  const leadId = Number(body?.leadId);
+  const imageId = Number(body?.imageId);
+
+  if (!leadId || Number.isNaN(leadId) || !imageId || Number.isNaN(imageId)) {
+    return NextResponse.json({ error: "Missing lead id or image id." }, { status: 400 });
+  }
+
+  if (isMockMode()) {
+    const before = mockLeadImages.length;
+    mockLeadImages = mockLeadImages.filter(
+      (record) => !(record.id === imageId && record.lead_id === leadId)
+    );
+    if (mockLeadImages.length === before) {
+      return NextResponse.json({ error: "Image not found." }, { status: 404 });
+    }
+    return NextResponse.json({ success: true });
+  }
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return NextResponse.json(
+      { error: "Supabase is not configured." },
+      { status: 500 }
+    );
+  }
+
+  const { data: existing, error: findError } = await supabase
+    .from("lead_images")
+    .select("id,storage_path")
+    .eq("id", imageId)
+    .eq("lead_id", leadId)
+    .single();
+
+  if (findError || !existing) {
+    return NextResponse.json({ error: "Image not found." }, { status: 404 });
+  }
+
+  const { error: removeStorageError } = await supabase.storage
+    .from("files")
+    .remove([existing.storage_path]);
+
+  if (removeStorageError) {
+    return NextResponse.json({ error: removeStorageError.message }, { status: 500 });
+  }
+
+  const { error: deleteError } = await supabase
+    .from("lead_images")
+    .delete()
+    .eq("id", imageId)
+    .eq("lead_id", leadId);
+
+  if (deleteError) {
+    return NextResponse.json({ error: deleteError.message }, { status: 500 });
+  }
+
+  return NextResponse.json({ success: true });
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { tavily } from "@tavily/core";
 import { GoogleGenAI } from "@google/genai";
 import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
+import { extractLinkedInUrl } from "@/app/lib/linkedin";
 
 type LeadSource = {
   title: string;
@@ -176,11 +177,13 @@ ${prompt}`);
         location: typeof leadRecord.location === "string" ? leadRecord.location : "",
         email: typeof leadRecord.email === "string" ? leadRecord.email : "",
         linkedinUrl:
-          typeof leadRecord.linkedin_url === "string"
-            ? leadRecord.linkedin_url
-            : typeof leadRecord.linkedinUrl === "string"
-              ? leadRecord.linkedinUrl
-              : "",
+          extractLinkedInUrl(
+            typeof leadRecord.linkedin_url === "string"
+              ? leadRecord.linkedin_url
+              : typeof leadRecord.linkedinUrl === "string"
+                ? leadRecord.linkedinUrl
+                : ""
+          ) ?? "",
         relevanceScore:
           typeof leadRecord.relevance_score === "number"
             ? Math.round(leadRecord.relevance_score)

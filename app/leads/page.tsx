@@ -50,6 +50,11 @@ type OrganizationsResponse = {
   organizations: Organization[];
 };
 
+type OrganizationResearchResponse = {
+  organization: Organization;
+  responseTimeMs?: number;
+};
+
 type TemplateResponse = {
   subject: string;
   text: string;
@@ -151,6 +156,15 @@ export default function LeadsPage() {
     Record<string, Organization>
   >({});
   const [organizationLoadError, setOrganizationLoadError] = useState<string | null>(
+    null
+  );
+  const [organizationResearchErrors, setOrganizationResearchErrors] = useState<
+    Record<string, string>
+  >({});
+  const [organizationResearchStatuses, setOrganizationResearchStatuses] = useState<
+    Record<string, string>
+  >({});
+  const [researchingOrganization, setResearchingOrganization] = useState<string | null>(
     null
   );
   const [openOrganizationPeek, setOpenOrganizationPeek] = useState<string | null>(
@@ -297,6 +311,63 @@ export default function LeadsPage() {
       setOrganizationLoadError(
         err instanceof Error ? err.message : "Unable to load organization context."
       );
+    }
+  }, []);
+
+  const runOrganizationResearch = useCallback(async (organizationName: string) => {
+    const trimmed = organizationName.trim();
+    if (!trimmed) {
+      return;
+    }
+
+    const normalizedName = normalizeOrganizationName(trimmed);
+
+    setOrganizationResearchErrors((prev) => {
+      const next = { ...prev };
+      delete next[normalizedName];
+      return next;
+    });
+    setOrganizationResearchStatuses((prev) => {
+      const next = { ...prev };
+      delete next[normalizedName];
+      return next;
+    });
+    setResearchingOrganization(normalizedName);
+
+    try {
+      const res = await fetch("/api/organizations/research", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organization: trimmed }),
+      });
+      const payload = (await res.json()) as OrganizationResearchResponse & {
+        error?: string;
+      };
+
+      if (!res.ok) {
+        throw new Error(payload?.error || "Organization research failed.");
+      }
+
+      const updatedOrganization = payload.organization;
+      const key = normalizeOrganizationName(updatedOrganization.name);
+      setOrganizationsByName((prev) => ({
+        ...prev,
+        [key]: updatedOrganization,
+      }));
+      setOrganizationResearchStatuses((prev) => ({
+        ...prev,
+        [key]: `Research updated for ${updatedOrganization.name}.`,
+      }));
+    } catch (err) {
+      setOrganizationResearchErrors((prev) => ({
+        ...prev,
+        [normalizedName]:
+          err instanceof Error
+            ? err.message
+            : "Unable to run organization research.",
+      }));
+    } finally {
+      setResearchingOrganization(null);
     }
   }, []);
 
@@ -604,8 +675,11 @@ export default function LeadsPage() {
   };
 
   const renderOrganizationPeek = (company?: string | null) => {
-    const org = organizationsByName[normalizeOrganizationName(company)];
+    const normalizedCompany = normalizeOrganizationName(company);
+    const org = organizationsByName[normalizedCompany];
     const sourceLinks = Array.isArray(org?.sources) ? org.sources.slice(0, 3) : [];
+    const hasCompany = Boolean(company?.trim());
+    const isResearching = researchingOrganization === normalizedCompany;
 
     return (
       <div className="absolute left-0 top-full z-20 w-[min(32rem,calc(100vw-4rem))] translate-y-2 rounded-lg border border-slate-200 bg-white p-4 shadow-xl">
@@ -630,6 +704,35 @@ export default function LeadsPage() {
           <p className="mt-3 text-xs text-amber-700">{organizationLoadError}</p>
         ) : null}
         <div className="mt-3 grid gap-3 text-xs text-slate-700">
+          <div className="flex items-center justify-between gap-3 rounded border border-slate-200 bg-slate-50 px-3 py-2">
+            <p className="text-[11px] text-slate-600">
+              {org?.updatedAt
+                ? `Updated ${formatDateTime(org.updatedAt)}`
+                : "No research saved yet."}
+            </p>
+            <button
+              type="button"
+              onClick={() => void runOrganizationResearch(company || "")}
+              disabled={!hasCompany || isResearching}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isResearching
+                ? "Researching..."
+                : org?.updatedAt
+                  ? "Refresh research"
+                  : "Run research"}
+            </button>
+          </div>
+          {organizationResearchStatuses[normalizedCompany] ? (
+            <p className="text-[11px] text-emerald-700">
+              {organizationResearchStatuses[normalizedCompany]}
+            </p>
+          ) : null}
+          {organizationResearchErrors[normalizedCompany] ? (
+            <p className="text-[11px] text-red-600">
+              {organizationResearchErrors[normalizedCompany]}
+            </p>
+          ) : null}
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
               Description

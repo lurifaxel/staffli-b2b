@@ -3,6 +3,7 @@ import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
 import { isMockMode } from "@/app/lib/mockMode";
 import { getMockLeads } from "@/app/lib/mockLeads";
 import { fetchReplyActivity } from "@/app/lib/imapDrafts";
+import { extractLinkedInUrl } from "@/app/lib/linkedin";
 
 export async function GET() {
   if (isMockMode()) {
@@ -33,10 +34,41 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const leadsWithSentEmails = (data || []).map((lead) => ({
-    ...lead,
-    sentEmails: [],
-  }));
+  const linkedinUpdates: { id: number; linkedin_url: string | null }[] = [];
+  const leadsWithSentEmails = (data || []).map((lead) => {
+    const normalizedLinkedIn = extractLinkedInUrl(lead.linkedin_url);
+    const currentLinkedIn =
+      typeof lead.linkedin_url === "string" ? lead.linkedin_url.trim() : null;
+
+    if (
+      typeof lead.id === "number" &&
+      currentLinkedIn !== (normalizedLinkedIn ?? null)
+    ) {
+      linkedinUpdates.push({ id: lead.id, linkedin_url: normalizedLinkedIn });
+    }
+
+    return {
+      ...lead,
+      linkedin_url: normalizedLinkedIn,
+      sentEmails: [],
+    };
+  });
+
+  if (linkedinUpdates.length) {
+    const updateResults = await Promise.all(
+      linkedinUpdates.map((update) =>
+        supabase
+          .from("leads")
+          .update({ linkedin_url: update.linkedin_url })
+          .eq("id", update.id)
+      )
+    );
+
+    const updateError = updateResults.find((result) => result.error);
+    if (updateError?.error) {
+      console.error("Failed to persist linkedin_url normalization:", updateError.error);
+    }
+  }
 
   const emails = Array.from(
     new Set(

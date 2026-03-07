@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
 import { isMockMode } from "@/app/lib/mockMode";
 import { importMockLeads } from "@/app/lib/mockLeads";
+import { extractLinkedInUrl } from "@/app/lib/linkedin";
 
 type LeadImport = {
   name: string | null;
@@ -126,6 +127,10 @@ const toNormalizedLead = (
     }
     if (headerKey === "email") {
       lead.email = cleaned.toLowerCase();
+      return;
+    }
+    if (headerKey === "linkedin_url") {
+      lead.linkedin_url = extractLinkedInUrl(cleaned);
       return;
     }
     lead[headerKey] = cleaned;

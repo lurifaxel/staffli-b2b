@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { extractLinkedInUrl } from "@/app/lib/linkedin";
 
 type Lead = {
   id?: number;
@@ -683,6 +684,7 @@ export default function LeadsPage() {
           <div className="space-y-3">
             {sortedLeads.map((lead) => {
               const latestSentAt = getLatestSentAt(lead);
+              const linkedInUrl = extractLinkedInUrl(lead.linkedin_url);
 
               return (
                 <article
@@ -734,9 +736,9 @@ export default function LeadsPage() {
                     <div>
                       <dt className="text-slate-400">LinkedIn</dt>
                       <dd className="text-slate-700">
-                        {lead.linkedin_url ? (
+                        {linkedInUrl ? (
                           <a
-                            href={lead.linkedin_url}
+                            href={linkedInUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-blue-600 hover:underline"

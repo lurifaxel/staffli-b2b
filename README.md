@@ -11,6 +11,7 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 * **Draft + Send:** Create drafts for review or append a finalized message to the IMAP `Sent` mailbox.
 * **Rich Formatting:** HTML templates support bold text and links (with plain-text fallback).
 * **Sent Mail Tracking:** robust lookup in `Sent`, `INBOX.Sent`, etc., to show outreach history per lead.
+* **Reply Tracking:** inbound reply detection from `INBOX` to keep each lead's `replied` status accurate.
 
 ### 2. 🕵️‍♂️ AI Deep Research Agent
 
@@ -103,6 +104,7 @@ IMAP_HOST=imap.one.com
 IMAP_PORT=993
 IMAP_DRAFTS_MAILBOX=INBOX.Drafts
 IMAP_SENT_MAILBOX=INBOX.Sent
+IMAP_INBOX_MAILBOX=INBOX
 
 # OPTIONAL: MOCK MODE (Local preview without Supabase/IMAP)
 MOCK_MODE=true

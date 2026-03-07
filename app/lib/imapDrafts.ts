@@ -19,6 +19,7 @@ type DraftRecipient = {
 const DRAFTS_MAILBOX =
   process.env.IMAP_DRAFTS_MAILBOX || "INBOX.Drafts";
 const SENT_MAILBOX = process.env.IMAP_SENT_MAILBOX || "INBOX.Sent";
+const INBOX_MAILBOX = process.env.IMAP_INBOX_MAILBOX || "INBOX";
 
 const getImapConfig = () => {
   const user = process.env.IMAP_USER;
@@ -208,24 +209,12 @@ export const fetchSentEmailActivity = async (emails: string[]) => {
   }
 
   try {
-    // Try to open Sent mailbox with fallback
-    const mailboxes = [SENT_MAILBOX, "Sent", "Sent Items", "INBOX.Sent"];
-    let opened = false;
-    let lastError = "";
-
-    for (const mailbox of mailboxes) {
-      try {
-        await connection.openBox(mailbox);
-        opened = true;
-        break;
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-      }
-    }
-
-    if (!opened) {
-      throw new Error(`Could not open any sent mailbox. Last error: ${lastError}`);
-    }
+    await openMailboxWithFallback(connection, [
+      SENT_MAILBOX,
+      "Sent",
+      "Sent Items",
+      "INBOX.Sent",
+    ]);
 
     const activity: Record<string, string[]> = {};
 
@@ -259,6 +248,91 @@ export const fetchSentEmailActivity = async (emails: string[]) => {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`IMAP activity fetch failed: ${msg}`);
+  } finally {
+    if (connection) {
+      connection.end();
+    }
+  }
+};
+
+const normalizeEmails = (emails: string[]) =>
+  Array.from(
+    new Set(
+      emails
+        .map((email) =>
+          typeof email === "string" ? email.toLowerCase().trim() : ""
+        )
+        .filter((email) => email.length > 0)
+    )
+  );
+
+const openMailboxWithFallback = async (
+  connection: Awaited<ReturnType<typeof imaps.connect>>,
+  mailboxes: string[]
+) => {
+  let lastError = "";
+
+  for (const mailbox of mailboxes) {
+    try {
+      await connection.openBox(mailbox);
+      return;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  throw new Error(`Could not open any mailbox. Last error: ${lastError}`);
+};
+
+export const fetchReplyActivity = async (emails: string[]) => {
+  const config = getImapConfig();
+  if (!config) {
+    throw new Error("Missing IMAP configuration.");
+  }
+
+  const uniqueEmails = normalizeEmails(emails);
+  if (!uniqueEmails.length) {
+    return {};
+  }
+
+  let connection;
+  try {
+    connection = await imaps.connect(config);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`IMAP connection failed: ${msg}`);
+  }
+
+  try {
+    await openMailboxWithFallback(connection, [INBOX_MAILBOX, "INBOX", "Inbox"]);
+
+    const activity: Record<string, string[]> = {};
+
+    for (const email of uniqueEmails) {
+      try {
+        const fetchOptions = { bodies: ["HEADER.FIELDS (DATE)"], struct: true };
+        const results = await connection.search(
+          [["HEADER", "FROM", email]],
+          fetchOptions
+        );
+
+        const dates = (Array.isArray(results) ? results : [])
+          .map((message) => getHeaderDate(message))
+          .filter((date): date is string => Boolean(date))
+          .sort((a, b) => a.localeCompare(b));
+
+        if (dates.length) {
+          activity[email] = dates;
+        }
+      } catch (err) {
+        console.error(`Reply search failed for ${email}:`, err);
+      }
+    }
+
+    return activity;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`IMAP reply activity fetch failed: ${msg}`);
   } finally {
     if (connection) {
       connection.end();

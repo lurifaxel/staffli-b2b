@@ -693,12 +693,16 @@ export default function LeadsPage() {
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h3 className="text-sm font-semibold text-slate-900">
-                        {lead.name || "Unknown"}
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        {lead.role || "Role TBD"} • {lead.company || "Company TBD"}
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                        Organization
                       </p>
+                      <h3 className="text-base font-semibold text-slate-900">
+                        {lead.company || "Company TBD"}
+                      </h3>
+                      <p className="mt-1 text-sm font-semibold text-slate-800">
+                        {lead.name || "Unknown"}
+                      </p>
+                      <p className="text-sm text-slate-700">{lead.role || "Role TBD"}</p>
                     </div>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <button

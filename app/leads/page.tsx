@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type Lead = {
   id?: number;
@@ -24,6 +24,10 @@ type Lead = {
 
 type LeadsResponse = {
   leads: Lead[];
+};
+
+type SentActivityResponse = {
+  activity?: Record<string, string[]>;
   sentEmailError?: string | null;
 };
 
@@ -120,6 +124,8 @@ export default function LeadsPage() {
   const [importing, setImporting] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [sentEmailError, setSentEmailError] = useState<string | null>(null);
+  const [loadingSentEmailActivity, setLoadingSentEmailActivity] = useState(false);
+  const sentActivityRequestRef = useRef(0);
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerLead, setComposerLead] = useState<Lead | null>(null);
   const [composerStatus, setComposerStatus] = useState<string | null>(null);
@@ -142,10 +148,77 @@ export default function LeadsPage() {
     direction: "desc",
   });
 
-  const loadExistingLeads = async () => {
+  const loadSentEmailActivity = useCallback(async (leads: Lead[]) => {
+    const requestId = sentActivityRequestRef.current + 1;
+    sentActivityRequestRef.current = requestId;
+
+    const emails = Array.from(
+      new Set(
+        leads
+          .map((lead) =>
+            typeof lead.email === "string" ? lead.email.toLowerCase().trim() : ""
+          )
+          .filter((email) => email.length > 0)
+      )
+    );
+
+    if (!emails.length) {
+      setSentEmailError(null);
+      setLoadingSentEmailActivity(false);
+      return;
+    }
+
+    setLoadingSentEmailActivity(true);
+    setSentEmailError(null);
+
+    try {
+      const res = await fetch("/api/leads/sent-activity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emails }),
+      });
+      const payload = (await res.json()) as SentActivityResponse & {
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(payload?.error || "Failed to load sent email activity.");
+      }
+      if (sentActivityRequestRef.current !== requestId) {
+        return;
+      }
+
+      const activity = payload.activity || {};
+      setExistingLeads((prev) =>
+        prev.map((lead) => {
+          const email = lead.email?.toLowerCase().trim();
+          if (!email) {
+            return { ...lead, sentEmails: [] };
+          }
+          return {
+            ...lead,
+            sentEmails: activity[email] || [],
+          };
+        })
+      );
+      setSentEmailError(payload.sentEmailError ?? null);
+    } catch (err) {
+      if (sentActivityRequestRef.current === requestId) {
+        setSentEmailError(
+          err instanceof Error ? err.message : "Unable to load sent emails."
+        );
+      }
+    } finally {
+      if (sentActivityRequestRef.current === requestId) {
+        setLoadingSentEmailActivity(false);
+      }
+    }
+  }, []);
+
+  const loadExistingLeads = useCallback(async () => {
     setLoadingExisting(true);
     setExistingError(null);
     setSentEmailError(null);
+    setLoadingSentEmailActivity(false);
     try {
       const res = await fetch("/api/leads");
       const payload = (await res.json()) as LeadsResponse;
@@ -154,18 +227,21 @@ export default function LeadsPage() {
           (payload as { error?: string })?.error || "Failed to load leads."
         );
       }
-      setExistingLeads(payload?.leads || []);
-      setSentEmailError(payload?.sentEmailError ?? null);
+      const leads = payload?.leads || [];
+      setExistingLeads(leads);
+      if (!mockModeEnabled) {
+        void loadSentEmailActivity(leads);
+      }
     } catch (err) {
       setExistingError(err instanceof Error ? err.message : "Load failed.");
     } finally {
       setLoadingExisting(false);
     }
-  };
+  }, [loadSentEmailActivity, mockModeEnabled]);
 
   useEffect(() => {
     void loadExistingLeads();
-  }, []);
+  }, [loadExistingLeads]);
 
   const handleCsvImport = async (file: File | null) => {
     if (!file) {
@@ -441,6 +517,10 @@ export default function LeadsPage() {
   }, [existingLeads, sortConfig]);
 
   const handleSort = (key: SortKey) => {
+    if (key === "sentEmails" && loadingSentEmailActivity) {
+      return;
+    }
+
     setSortConfig((prev) => {
       if (prev.key === key) {
         return {
@@ -543,6 +623,11 @@ export default function LeadsPage() {
           {sentEmailError ? (
             <p className="mt-3 text-sm text-amber-600">
               Sent email lookup failed: {sentEmailError}
+            </p>
+          ) : null}
+          {loadingSentEmailActivity ? (
+            <p className="mt-3 text-sm text-slate-500">
+              Loading sent email activity...
             </p>
           ) : null}
           {!loadingExisting && !existingLeads.length ? (
@@ -658,7 +743,17 @@ export default function LeadsPage() {
                   <th className="border-b border-slate-200 py-2 pr-4">
                     <button
                       type="button"
-                      className="flex items-center gap-1"
+                      disabled={loadingSentEmailActivity}
+                      title={
+                        loadingSentEmailActivity
+                          ? "Sent email activity is still loading"
+                          : undefined
+                      }
+                      className={`flex items-center gap-1 ${
+                        loadingSentEmailActivity
+                          ? "cursor-not-allowed text-slate-400"
+                          : ""
+                      }`}
                       onClick={() => handleSort("sentEmails")}
                     >
                       Sent emails {getSortLabel("sentEmails")}
@@ -729,7 +824,9 @@ export default function LeadsPage() {
                         {formatDateTime(lead.created_at)}
                       </td>
                       <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {lead.sentEmails && lead.sentEmails.length ? (
+                        {loadingSentEmailActivity && lead.email ? (
+                          <span className="text-slate-400">Loading...</span>
+                        ) : lead.sentEmails && lead.sentEmails.length ? (
                           <div className="space-y-1">
                             <div>{formatDateTime(latestSentAt ?? undefined)}</div>
                             <div className="text-[11px] text-slate-400">

@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
-import { fetchSentEmailActivity } from "@/app/lib/imapDrafts";
 import { isMockMode } from "@/app/lib/mockMode";
 import { getMockLeads } from "@/app/lib/mockLeads";
 
@@ -9,7 +8,7 @@ export async function GET() {
     const leads = [...getMockLeads()].sort((a, b) =>
       (b.created_at ?? "").localeCompare(a.created_at ?? "")
     );
-    return NextResponse.json({ leads, sentEmailError: null });
+    return NextResponse.json({ leads });
   }
 
   const supabase = getSupabaseAdmin();
@@ -33,30 +32,10 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const leads = data || [];
-  let sentEmailError: string | null = null;
-  let sentEmailActivity: Record<string, string[]> = {};
-
-  try {
-    const emails = leads
-      .map((lead) => lead.email)
-      .filter((email): email is string => Boolean(email));
-    const activity = await fetchSentEmailActivity(emails);
-    sentEmailActivity = activity || {};
-  } catch (err) {
-    sentEmailError =
-      err instanceof Error ? err.message : "Unable to load sent emails.";
-  }
-
-  const leadsWithSentEmails = leads.map((lead) => ({
+  const leadsWithSentEmails = (data || []).map((lead) => ({
     ...lead,
-    sentEmails: lead.email && sentEmailActivity
-      ? sentEmailActivity[lead.email.toLowerCase()] || []
-      : [],
+    sentEmails: [],
   }));
 
-  return NextResponse.json({
-    leads: leadsWithSentEmails,
-    sentEmailError,
-  });
+  return NextResponse.json({ leads: leadsWithSentEmails });
 }

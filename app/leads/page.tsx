@@ -32,6 +32,24 @@ type SentActivityResponse = {
   sentEmailError?: string | null;
 };
 
+type LeadSource = {
+  title: string;
+  url: string;
+};
+
+type Organization = {
+  name: string;
+  description?: string | null;
+  fanMotifs?: string | null;
+  content?: string | null;
+  sources?: LeadSource[];
+  updatedAt?: string | null;
+};
+
+type OrganizationsResponse = {
+  organizations: Organization[];
+};
+
 type TemplateResponse = {
   subject: string;
   text: string;
@@ -91,6 +109,9 @@ const formatDateTime = (value?: string) => {
   }).format(parsed);
 };
 
+const normalizeOrganizationName = (value?: string | null) =>
+  (value ?? "").trim().toLowerCase();
+
 const getLatestSentAt = (lead: Lead) =>
   lead.sentEmails && lead.sentEmails.length
     ? lead.sentEmails[lead.sentEmails.length - 1]
@@ -126,6 +147,15 @@ export default function LeadsPage() {
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [sentEmailError, setSentEmailError] = useState<string | null>(null);
   const [loadingSentEmailActivity, setLoadingSentEmailActivity] = useState(false);
+  const [organizationsByName, setOrganizationsByName] = useState<
+    Record<string, Organization>
+  >({});
+  const [organizationLoadError, setOrganizationLoadError] = useState<string | null>(
+    null
+  );
+  const [openOrganizationPeek, setOpenOrganizationPeek] = useState<string | null>(
+    null
+  );
   const sentActivityRequestRef = useRef(0);
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerLead, setComposerLead] = useState<Lead | null>(null);
@@ -240,9 +270,40 @@ export default function LeadsPage() {
     }
   }, [loadSentEmailActivity, mockModeEnabled]);
 
+  const loadOrganizations = useCallback(async () => {
+    setOrganizationLoadError(null);
+    try {
+      const res = await fetch("/api/organizations");
+      const payload = (await res.json()) as OrganizationsResponse & {
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(payload?.error || "Failed to load organizations.");
+      }
+
+      const lookup = (payload.organizations || []).reduce<Record<string, Organization>>(
+        (acc, organization) => {
+          const key = normalizeOrganizationName(organization.name);
+          if (key) {
+            acc[key] = organization;
+          }
+          return acc;
+        },
+        {}
+      );
+
+      setOrganizationsByName(lookup);
+    } catch (err) {
+      setOrganizationLoadError(
+        err instanceof Error ? err.message : "Unable to load organization context."
+      );
+    }
+  }, []);
+
   useEffect(() => {
     void loadExistingLeads();
-  }, [loadExistingLeads]);
+    void loadOrganizations();
+  }, [loadExistingLeads, loadOrganizations]);
 
   const handleCsvImport = async (file: File | null) => {
     if (!file) {
@@ -283,6 +344,7 @@ export default function LeadsPage() {
     setLeadImageStatus(null);
     setLeadImageAttempts([]);
     setLeadImagePrompt("");
+    setOpenOrganizationPeek(null);
     setComposerLoading(true);
     try {
       const res = await fetch("/api/email-template", {
@@ -318,6 +380,7 @@ export default function LeadsPage() {
     setLeadImageStatus(null);
     setLeadImageAttempts([]);
     setLeadImagePrompt("");
+    setOpenOrganizationPeek(null);
   };
 
   const loadLeadImage = async (leadId: number) => {
@@ -540,6 +603,81 @@ export default function LeadsPage() {
     return sortConfig.direction === "asc" ? "▲" : "▼";
   };
 
+  const renderOrganizationPeek = (company?: string | null) => {
+    const org = organizationsByName[normalizeOrganizationName(company)];
+    const sourceLinks = Array.isArray(org?.sources) ? org.sources.slice(0, 3) : [];
+
+    return (
+      <div className="absolute left-0 top-full z-20 w-[min(32rem,calc(100vw-4rem))] translate-y-2 rounded-lg border border-slate-200 bg-white p-4 shadow-xl">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+              Organization context
+            </p>
+            <h4 className="mt-1 text-sm font-semibold text-slate-900">
+              {company || "Company TBD"}
+            </h4>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpenOrganizationPeek(null)}
+            className="text-xs text-slate-500 hover:text-slate-700"
+          >
+            Close
+          </button>
+        </div>
+        {organizationLoadError ? (
+          <p className="mt-3 text-xs text-amber-700">{organizationLoadError}</p>
+        ) : null}
+        <div className="mt-3 grid gap-3 text-xs text-slate-700">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+              Description
+            </p>
+            <p className="mt-1 whitespace-pre-wrap">{org?.description || "No research summary yet."}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+              Fan motifs
+            </p>
+            <p className="mt-1 whitespace-pre-wrap">{org?.fanMotifs || "No fan motifs saved yet."}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+              Sources
+            </p>
+            {sourceLinks.length ? (
+              <ul className="mt-1 space-y-1">
+                {sourceLinks.map((source) => (
+                  <li key={`${source.title}-${source.url}`}>
+                    <a
+                      href={source.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 hover:underline"
+                    >
+                      {source.title}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-slate-500">No sources saved yet.</p>
+            )}
+          </div>
+        </div>
+        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+          <p className="text-[11px] text-slate-500">
+            Updated: {formatDateTime(org?.updatedAt ?? undefined)}
+          </p>
+          <Link href="/organizations" className="text-xs font-medium text-slate-700 hover:text-slate-900">
+            Open organizations
+          </Link>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-12">
@@ -685,6 +823,7 @@ export default function LeadsPage() {
             {sortedLeads.map((lead) => {
               const latestSentAt = getLatestSentAt(lead);
               const linkedInUrl = extractLinkedInUrl(lead.linkedin_url);
+              const organizationPeekKey = `${lead.id ?? lead.email ?? lead.company}-org`;
 
               return (
                 <article
@@ -696,9 +835,27 @@ export default function LeadsPage() {
                       <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
                         Organization
                       </p>
-                      <h3 className="text-base font-semibold text-slate-900">
-                        {lead.company || "Company TBD"}
-                      </h3>
+                      <div className="relative inline-block">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenOrganizationPeek((prev) =>
+                              prev === organizationPeekKey ? null : organizationPeekKey
+                            )
+                          }
+                          className="group inline-flex items-center gap-1 text-left"
+                        >
+                          <h3 className="text-base font-semibold text-slate-900 group-hover:text-slate-700">
+                            {lead.company || "Company TBD"}
+                          </h3>
+                          <span className="text-xs text-slate-500 group-hover:text-slate-700">
+                            ⓘ
+                          </span>
+                        </button>
+                        {openOrganizationPeek === organizationPeekKey
+                          ? renderOrganizationPeek(lead.company)
+                          : null}
+                      </div>
                       <p className="mt-1 text-sm font-semibold text-slate-800">
                         {lead.name || "Unknown"}
                       </p>
@@ -806,10 +963,23 @@ export default function LeadsPage() {
               <div className="flex items-start justify-between gap-4 p-6 pb-0">
                 <div>
                   <h2 className="text-lg font-semibold">Email draft</h2>
-                  <p className="text-xs text-slate-500">
-                    {composerLead?.name || "Unknown"} •{" "}
-                    {composerLead?.company || "Company TBD"}
-                  </p>
+                  <p className="text-xs text-slate-500">{composerLead?.name || "Unknown"}</p>
+                  <div className="relative mt-1 inline-block">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenOrganizationPeek((prev) =>
+                          prev === "composer-org" ? null : "composer-org"
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900"
+                    >
+                      {composerLead?.company || "Company TBD"} <span>ⓘ</span>
+                    </button>
+                    {openOrganizationPeek === "composer-org"
+                      ? renderOrganizationPeek(composerLead?.company)
+                      : null}
+                  </div>
                 </div>
                 <button
                   type="button"

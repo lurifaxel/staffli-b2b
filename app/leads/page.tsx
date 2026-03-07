@@ -636,164 +636,104 @@ export default function LeadsPage() {
         </section>
 
         <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="overflow-x-auto">
-            <table className="min-w-full border-collapse text-left text-sm">
-              <thead className="text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("name")}
-                    >
-                      Name {getSortLabel("name")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("role")}
-                    >
-                      Role {getSortLabel("role")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("company")}
-                    >
-                      Company {getSortLabel("company")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("location")}
-                    >
-                      Location {getSortLabel("location")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("email")}
-                    >
-                      Email {getSortLabel("email")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("linkedin_url")}
-                    >
-                      LinkedIn {getSortLabel("linkedin_url")}
-                    </button>
-                  </th>
+          <div className="sticky top-0 z-10 -mx-5 mb-4 flex flex-wrap gap-2 border-b border-slate-200 bg-white px-5 pb-4 pt-1">
+            {([
+              ["name", "Name"],
+              ["role", "Role"],
+              ["company", "Company"],
+              ["location", "Location"],
+              ["email", "Email"],
+              ["linkedin_url", "LinkedIn"],
+              ["phone", "Phone"],
+              ["status", "Status"],
+              ["replied", "Replied"],
+              ["relevance_score", "Score"],
+              ["created_at", "Added"],
+              ["sentEmails", "Sent emails"],
+              ["summary", "Summary"],
+            ] as Array<[SortKey, string]>).map(([key, label]) => {
+              const sentActivityLoading =
+                key === "sentEmails" && loadingSentEmailActivity;
 
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("phone")}
-                    >
-                      Phone {getSortLabel("phone")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("status")}
-                    >
-                      Status {getSortLabel("status")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("replied")}
-                    >
-                      Replied {getSortLabel("replied")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("relevance_score")}
-                    >
-                      Score {getSortLabel("relevance_score")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("created_at")}
-                    >
-                      Added {getSortLabel("created_at")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      disabled={loadingSentEmailActivity}
-                      title={
-                        loadingSentEmailActivity
-                          ? "Sent email activity is still loading"
-                          : undefined
-                      }
-                      className={`flex items-center gap-1 ${
-                        loadingSentEmailActivity
-                          ? "cursor-not-allowed text-slate-400"
-                          : ""
-                      }`}
-                      onClick={() => handleSort("sentEmails")}
-                    >
-                      Sent emails {getSortLabel("sentEmails")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2 pr-4">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("summary")}
-                    >
-                      Summary {getSortLabel("summary")}
-                    </button>
-                  </th>
-                  <th className="border-b border-slate-200 py-2">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedLeads.map((lead) => {
-                  const latestSentAt = getLatestSentAt(lead);
-                  return (
-                    <tr key={lead.id ?? `${lead.company}-${lead.email}`}>
-                      <td className="border-b border-slate-100 py-3 pr-4">
-                        <div className="font-medium">
-                          {lead.name || "Unknown"}
-                        </div>
-                      </td>
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {lead.role || "Role TBD"}
-                      </td>
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {lead.company || "Company TBD"}
-                      </td>
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {lead.location || "—"}
-                      </td>
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {lead.email || "Email TBD"}
-                      </td>
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={sentActivityLoading}
+                  title={
+                    sentActivityLoading
+                      ? "Sent email activity is still loading"
+                      : undefined
+                  }
+                  onClick={() => handleSort(key)}
+                  className={`rounded-full border px-3 py-1 text-xs ${
+                    sentActivityLoading
+                      ? "cursor-not-allowed border-slate-200 text-slate-400"
+                      : sortConfig.key === key
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-300 bg-white text-slate-700"
+                  }`}
+                >
+                  {label} {getSortLabel(key)}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-3">
+            {sortedLeads.map((lead) => {
+              const latestSentAt = getLatestSentAt(lead);
+
+              return (
+                <article
+                  key={lead.id ?? `${lead.company}-${lead.email}`}
+                  className="rounded-lg border border-slate-200 bg-slate-50 p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900">
+                        {lead.name || "Unknown"}
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        {lead.role || "Role TBD"} • {lead.company || "Company TBD"}
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <button
+                        type="button"
+                        onClick={() => void openComposer(lead)}
+                        disabled={!lead.email}
+                        className="rounded border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 disabled:opacity-50"
+                      >
+                        Preview & edit
+                      </button>
+                      <Link
+                        href={
+                          lead.id
+                            ? `/coloring-books?leadId=${lead.id}&company=${encodeURIComponent(
+                              lead.company || ""
+                            )}`
+                            : "/coloring-books"
+                        }
+                        className="rounded border border-slate-300 bg-white px-3 py-1 text-center text-xs text-slate-700"
+                      >
+                        Create coloring book
+                      </Link>
+                    </div>
+                  </div>
+
+                  <dl className="mt-4 grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                      <dt className="text-slate-400">Email</dt>
+                      <dd className="break-all text-slate-700">{lead.email || "Email TBD"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">Location</dt>
+                      <dd className="text-slate-700">{lead.location || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">LinkedIn</dt>
+                      <dd className="text-slate-700">
                         {lead.linkedin_url ? (
                           <a
                             href={lead.linkedin_url}
@@ -806,69 +746,52 @@ export default function LeadsPage() {
                         ) : (
                           "—"
                         )}
-                      </td>
-
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {lead.phone || "Phone TBD"}
-                      </td>
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {lead.status || "new"}
-                      </td>
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {lead.replied ? "Yes" : "No"}
-                      </td>
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {lead.relevance_score ?? "—"}
-                      </td>
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
-                        {formatDateTime(lead.created_at)}
-                      </td>
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">Phone</dt>
+                      <dd className="text-slate-700">{lead.phone || "Phone TBD"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">Status</dt>
+                      <dd className="text-slate-700">{lead.status || "new"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">Replied</dt>
+                      <dd className="text-slate-700">{lead.replied ? "Yes" : "No"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">Score</dt>
+                      <dd className="text-slate-700">{lead.relevance_score ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">Added</dt>
+                      <dd className="text-slate-700">{formatDateTime(lead.created_at)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">Sent emails</dt>
+                      <dd className="text-slate-700">
                         {loadingSentEmailActivity && lead.email ? (
                           <span className="text-slate-400">Loading...</span>
                         ) : lead.sentEmails && lead.sentEmails.length ? (
-                          <div className="space-y-1">
-                            <div>{formatDateTime(latestSentAt ?? undefined)}</div>
-                            <div className="text-[11px] text-slate-400">
-                              {lead.sentEmails.length} total
-                            </div>
-                          </div>
+                          <span>
+                            {formatDateTime(latestSentAt ?? undefined)} ({lead.sentEmails.length} total)
+                          </span>
                         ) : (
                           <span className="text-slate-400">Not sent</span>
                         )}
-                      </td>
-                      <td className="border-b border-slate-100 py-3 pr-4 text-xs text-slate-600">
+                      </dd>
+                    </div>
+                    <div className="sm:col-span-2 lg:col-span-3">
+                      <dt className="text-slate-400">Summary</dt>
+                      <dd className="whitespace-pre-wrap text-slate-700">
                         {lead.summary || "—"}
-                      </td>
-                      <td className="border-b border-slate-100 py-3">
-                        <div className="flex flex-col gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void openComposer(lead)}
-                            disabled={!lead.email}
-                            className="rounded border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 disabled:opacity-50"
-                          >
-                            Preview & edit
-                          </button>
-                          <Link
-                            href={
-                              lead.id
-                                ? `/coloring-books?leadId=${lead.id}&company=${encodeURIComponent(
-                                  lead.company || ""
-                                )}`
-                                : "/coloring-books"
-                            }
-                            className="rounded border border-slate-300 bg-white px-3 py-1 text-center text-xs text-slate-700"
-                          >
-                            Create coloring book
-                          </Link>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </dd>
+                    </div>
+                  </dl>
+                </article>
+              );
+            })}
           </div>
         </section>
         {composerOpen ? (

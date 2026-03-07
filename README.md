@@ -17,7 +17,7 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 
 * **Autonomous Research:** Uses **Tavily API** to search the live web for organizations and specific roles (e.g., "Marketing Managers at Construction firms in Sweden").
 * **Lead Management:** AI parses results into clean JSON. Users can add comments and store notes on leads in the database.
-* **Organization Insights:** Save club descriptions and fan motif notes tied to lead companies.
+* **Organization Insights:** Save club descriptions, fanbase-size comparisons, and fan motif notes tied to lead companies.
 * **CSV Import:** Upload CSVs to add new leads and enrich existing records without creating duplicates.
 * **Lead image attempts:** In the lead email composer you can write a custom image prompt, generate multiple attempts, switch between attempts, and delete attempts you do not want to keep.
 
@@ -219,6 +219,7 @@ npm run db:apply -- supabase/migrations/20250112_add_leads_summary.sql
 npm run db:apply -- supabase/migrations/20260116_add_coloring_books.sql
 npm run db:apply -- supabase/migrations/20260119_refine_coloring_books.sql
 npm run db:apply -- supabase/migrations/20260211_add_organizations.sql
+npm run db:apply -- supabase/migrations/20260307_add_organizations_fanbase_comparison.sql
 
 npm run db:verify -- leads email phone summary
 npm run db:verify -- coloring_books theme_prompt style_prompt

@@ -17,6 +17,7 @@ type LeadSource = {
 type OrganizationResearch = {
   name: string;
   description: string;
+  fanbaseComparison: string;
   fanMotifs: string;
   content: string;
   sources: LeadSource[];
@@ -70,8 +71,10 @@ export async function POST(req: Request) {
         organization: {
           name: organization,
           description: `Mock profile for ${organization}.`,
+          fanbaseComparison:
+            `${organization} has one of the larger fanbases in its country based on recent attendance and national visibility estimates.`,
           fanMotifs: "Club colors, mascots, and signature chants.",
-          content: `### Description\nMock profile for ${organization}.\n\n### Fan Motifs\nClub colors, mascots, and signature chants.\n\n### Sources\n- [Mock Source](https://example.com)`,
+          content: `### Description\nMock profile for ${organization}.\n\n### Fanbase Comparison\n${organization} has one of the larger fanbases in its country based on recent attendance and national visibility estimates.\n\n### Fan Motifs\nClub colors, mascots, and signature chants.\n\n### Sources\n- [Mock Source](https://example.com)`,
           sources: [],
           updatedAt,
         },
@@ -105,7 +108,7 @@ export async function POST(req: Request) {
     const tvly = tavily({ apiKey: tavilyKey });
     const search = await tvly.search(query, {
       searchDepth: "advanced",
-      maxResults: 6,
+      maxResults: 10,
       includeAnswer: true,
       includeRawContent: "text",
     });
@@ -127,11 +130,15 @@ export async function POST(req: Request) {
 Return JSON only with this shape:
 {
   "description": string,
+  "fanbase_comparison": string,
   "fan_motifs": string
 }
 
 Rules:
-- Keep the description to 1-2 sentences.
+- Keep the description to 2-3 sentences.
+- Include a short fanbase comparison versus other clubs in the same country.
+- Prefer concrete indicators when available (attendance, membership, social following, surveys).
+- If exact numbers are uncertain, say it is an estimate and avoid fabricated precision.
 - Summarize special motifs, rituals, or themes fans of the club may enjoy.
 - Only use details supported by the sources.
 
@@ -164,11 +171,18 @@ ${aiPrompt}`);
     const parsed = safeJsonParse(responseText);
     const description =
       typeof parsed?.description === "string" ? parsed.description.trim() : "";
+    const fanbaseComparison =
+      typeof parsed?.fanbase_comparison === "string"
+        ? parsed.fanbase_comparison.trim()
+        : "";
     const fanMotifs =
       typeof parsed?.fan_motifs === "string" ? parsed.fan_motifs.trim() : "";
 
     const content = `### Description
 ${description}
+
+### Fanbase Comparison
+${fanbaseComparison}
 
 ### Fan Motifs
 ${fanMotifs}
@@ -181,6 +195,7 @@ ${sources.map((s) => `- [${s.title}](${s.url})`).join("\n")}`.trim();
       {
         name: organization,
         description: description || null,
+        fanbase_comparison: fanbaseComparison || null,
         fan_motifs: fanMotifs || null,
         content,
         sources,
@@ -197,6 +212,7 @@ ${sources.map((s) => `- [${s.title}](${s.url})`).join("\n")}`.trim();
       organization: {
         name: organization,
         description,
+        fanbaseComparison,
         fanMotifs,
         content,
         sources,

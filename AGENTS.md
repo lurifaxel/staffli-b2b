@@ -14,6 +14,7 @@ Welcome! This repo is a Next.js 16 App Router app for internal B2B sales automat
 
 ## Change guidance
 - Always verify that changes work.
+- Screenshots must be manually verified to show expected UI (no visible error states) before considering a change complete.
 - Keep edits minimal and aligned with existing patterns in `app/`.
 - Always keep on track with whatever you're doing, and avoid scope creep. If you find things that you think should be changed, add them to the possible future improvements list in `README.md`
 - If you run into issues, or the user informs you of issues working together, suggest how to improve either the code, the documentation, or the way you work together.

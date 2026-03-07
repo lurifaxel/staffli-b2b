@@ -11,13 +11,15 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 * **Draft + Send:** Create drafts for review or append a finalized message to the IMAP `Sent` mailbox.
 * **Rich Formatting:** HTML templates support bold text and links (with plain-text fallback).
 * **Sent Mail Tracking:** robust lookup in `Sent`, `INBOX.Sent`, etc., to show outreach history per lead.
+* **Reply Tracking:** inbound reply detection from `INBOX` to keep each lead's `replied` status accurate.
 
 ### 2. 🕵️‍♂️ AI Deep Research Agent
 
 * **Autonomous Research:** Uses **Tavily API** to search the live web for organizations and specific roles (e.g., "Marketing Managers at Construction firms in Sweden").
 * **Lead Management:** AI parses results into clean JSON. Users can add comments and store notes on leads in the database.
-* **Organization Insights:** Save club descriptions and fan motif notes tied to lead companies.
+* **Organization Insights:** Save club descriptions, fanbase-size comparisons, and fan motif notes tied to lead companies.
 * **CSV Import:** Upload CSVs to add new leads and enrich existing records without creating duplicates.
+* **Lead image attempts:** In the lead email composer you can write a custom image prompt, generate multiple attempts, switch between attempts, and delete attempts you do not want to keep.
 
 ### 3. 📂 Cloud Asset Management
 
@@ -31,7 +33,7 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
     * **Theme prompt:** Provide a starter instruction to auto-generate 24 cohesive prompts.
     * **Style prompt (Global):** Set a global style that is automatically appended to every individual page's prompt for visual consistency.
 * **Version Management:** Regenerate specific pages to create multiple attempts and delete unwanted versions directly from the UI.
-* **AI Image Gen:** Uses Google **Imagen 4 (Fast)** models for high-speed, specialized coloring book art.
+* **AI Image Gen:** Uses Google **Imagen 4** models for specialized coloring book art.
 * **Drag-and-drop ordering:** Reorder pages before export.
 * **PDF export:** Consolidate selected versions into a square PDF and store it in Supabase for download.
 * **💡 Multimodal Image Editing:** When editing with a reference image, use these patterns:
@@ -102,6 +104,7 @@ IMAP_HOST=imap.one.com
 IMAP_PORT=993
 IMAP_DRAFTS_MAILBOX=INBOX.Drafts
 IMAP_SENT_MAILBOX=INBOX.Sent
+IMAP_INBOX_MAILBOX=INBOX
 
 # OPTIONAL: MOCK MODE (Local preview without Supabase/IMAP)
 MOCK_MODE=true
@@ -216,6 +219,7 @@ npm run db:apply -- supabase/migrations/20250112_add_leads_summary.sql
 npm run db:apply -- supabase/migrations/20260116_add_coloring_books.sql
 npm run db:apply -- supabase/migrations/20260119_refine_coloring_books.sql
 npm run db:apply -- supabase/migrations/20260211_add_organizations.sql
+npm run db:apply -- supabase/migrations/20260307_add_organizations_fanbase_comparison.sql
 
 npm run db:verify -- leads email phone summary
 npm run db:verify -- coloring_books theme_prompt style_prompt

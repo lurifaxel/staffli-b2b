@@ -514,34 +514,12 @@ export default function ColoringBooksPage() {
     return `P${resolved.pageIndex + 1} / V${resolved.versionIndex + 1}`;
   };
 
-  const handlePickEditSlot = (pageIndex: number, versionId: string) => {
+  const assignEditSlot = (slot: 1 | 2, pageIndex: number, versionId: string) => {
     const selectedRef = { pageIndex, versionId };
-    const isSlotOne =
-      editSlotOneRef?.pageIndex === pageIndex && editSlotOneRef?.versionId === versionId;
-    const isSlotTwo =
-      editSlotTwoRef?.pageIndex === pageIndex && editSlotTwoRef?.versionId === versionId;
-
-    if (isSlotTwo) {
-      setEditSlotTwoRef(null);
-      return;
-    }
-
-    if (isSlotOne) {
-      setEditSlotOneRef(editSlotTwoRef);
-      setEditSlotTwoRef(null);
-      return;
-    }
-
-    if (!editSlotOneRef) {
+    if (slot === 1) {
       setEditSlotOneRef(selectedRef);
       return;
     }
-
-    if (!editSlotTwoRef) {
-      setEditSlotTwoRef(selectedRef);
-      return;
-    }
-
     setEditSlotTwoRef(selectedRef);
   };
 
@@ -1947,7 +1925,7 @@ export default function ColoringBooksPage() {
             <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
               <h2 className="text-lg font-semibold text-slate-800">Edit Image</h2>
               <p className="text-sm text-slate-500 mt-1">
-                Describe the changes you want to make. Click attempts in order: first click is Image 1, second click is Image 2.
+                Describe the changes you want to make. Choose any attempt as Image 1 for the starting image, and optionally set Image 2 as a reference.
               </p>
               <div className="mt-3 rounded border border-slate-200 bg-slate-50 p-2">
                 <p className="text-[11px] font-medium text-slate-600">Book references</p>
@@ -2046,10 +2024,8 @@ export default function ColoringBooksPage() {
                               editSlotTwoRef?.versionId === version.id;
 
                             return (
-                              <button
+                              <div
                                 key={version.id}
-                                type="button"
-                                onClick={() => handlePickEditSlot(activePickerPageIndex, version.id)}
                                 className={`group relative aspect-square overflow-hidden rounded-xl border-2 transition-all duration-200 ${isSlotOne
                                   ? "border-blue-500 ring-2 ring-blue-500/20 scale-[0.98] shadow-lg shadow-blue-500/10"
                                   : isSlotTwo
@@ -2063,8 +2039,30 @@ export default function ColoringBooksPage() {
                                   alt={`Page ${activePickerPageIndex + 1} attempt ${index + 1}`}
                                   className="h-full w-full object-cover"
                                 />
-                                <div className="absolute inset-x-0 bottom-0 bg-black/40 p-1 text-[9px] font-medium text-white backdrop-blur-sm">
-                                  P{activePickerPageIndex + 1} V{index + 1}
+                                <div className="absolute inset-x-0 bottom-0 bg-black/55 p-1 text-[9px] font-medium text-white backdrop-blur-sm">
+                                  <div>P{activePickerPageIndex + 1} V{index + 1}</div>
+                                  <div className="mt-1 grid grid-cols-2 gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => assignEditSlot(1, activePickerPageIndex, version.id)}
+                                      className={`rounded px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide ${isSlotOne
+                                        ? "bg-blue-500 text-white"
+                                        : "bg-white/85 text-slate-700 hover:bg-white"
+                                        }`}
+                                    >
+                                      Image 1
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => assignEditSlot(2, activePickerPageIndex, version.id)}
+                                      className={`rounded px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide ${isSlotTwo
+                                        ? "bg-purple-500 text-white"
+                                        : "bg-white/85 text-slate-700 hover:bg-white"
+                                        }`}
+                                    >
+                                      Image 2
+                                    </button>
+                                  </div>
                                 </div>
                                 {isSlotOne ? (
                                   <div className="absolute left-1 top-1 rounded-full bg-blue-500 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-white shadow-md">
@@ -2076,7 +2074,7 @@ export default function ColoringBooksPage() {
                                     Image 2
                                   </div>
                                 ) : null}
-                              </button>
+                              </div>
                             );
                           })}
                         </div>

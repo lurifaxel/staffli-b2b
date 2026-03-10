@@ -1,0 +1,280 @@
+import { createHash } from "crypto";
+import { NextResponse } from "next/server";
+import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
+import { isMockMode } from "@/app/lib/mockMode";
+
+type ReferenceRow = {
+  id: string;
+  coloring_book_id: string;
+  storage_path: string | null;
+  public_url: string | null;
+  source_type: "url" | "upload";
+  source_url: string | null;
+  filename: string | null;
+  created_at: string;
+};
+
+const IMAGE_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/svg+xml": "svg",
+};
+
+const normalizeUrl = (raw: string) => {
+  const parsed = new URL(raw.trim());
+  parsed.hash = "";
+  parsed.searchParams.sort();
+  return parsed.toString();
+};
+
+const ensureBookExists = async (bookId: string) => {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    return { error: NextResponse.json({ error: "Supabase not configured." }, { status: 500 }) };
+  }
+
+  const { data: book } = await supabase
+    .from("coloring_books")
+    .select("id")
+    .eq("id", bookId)
+    .maybeSingle();
+
+  if (!book) {
+    return { error: NextResponse.json({ error: "Coloring book not found." }, { status: 404 }) };
+  }
+
+  return { supabase };
+};
+
+const isImageUrl = async (url: string) => {
+  const head = await fetch(url, { method: "HEAD" });
+  const contentType = head.headers.get("content-type") || "";
+  if (head.ok && contentType.startsWith("image/")) return true;
+
+  const get = await fetch(url, {
+    method: "GET",
+    headers: { Range: "bytes=0-0" },
+  });
+  const getType = get.headers.get("content-type") || "";
+  return get.ok && getType.startsWith("image/");
+};
+
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url);
+  const bookId = searchParams.get("bookId");
+  if (!bookId) {
+    return NextResponse.json({ error: "Missing bookId." }, { status: 400 });
+  }
+
+  if (isMockMode()) {
+    return NextResponse.json({ references: [] });
+  }
+
+  const checked = await ensureBookExists(bookId);
+  if ("error" in checked) return checked.error;
+
+  const { data, error } = await checked.supabase
+    .from("coloring_book_references")
+    .select("*")
+    .eq("coloring_book_id", bookId)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  const rows = (data || []) as ReferenceRow[];
+  const references = await Promise.all(
+    rows.map(async (row) => {
+      if (row.storage_path) {
+        const { data: signed } = await checked.supabase.storage
+          .from("files")
+          .createSignedUrl(row.storage_path, 60 * 60 * 24 * 365);
+        return { ...row, resolved_url: signed?.signedUrl || null };
+      }
+      return { ...row, resolved_url: row.public_url };
+    })
+  );
+
+  return NextResponse.json({ references });
+}
+
+export async function POST(req: Request) {
+  const contentType = req.headers.get("content-type") || "";
+
+  if (contentType.includes("application/json")) {
+    const body: { bookId?: unknown; urls?: unknown } | null = await req.json().catch(() => null);
+    const bookId = typeof body?.bookId === "string" ? body.bookId : "";
+    const urls = Array.isArray(body?.urls) ? body.urls.filter((item): item is string => typeof item === "string") : [];
+
+    if (!bookId || urls.length === 0) {
+      return NextResponse.json({ error: "Missing bookId or urls." }, { status: 400 });
+    }
+
+    if (isMockMode()) {
+      return NextResponse.json({ results: urls.map((url) => ({ url, status: "added" })) });
+    }
+
+    const checked = await ensureBookExists(bookId);
+    if ("error" in checked) return checked.error;
+
+    const results = await Promise.all(
+      urls.map(async (url) => {
+        try {
+          const normalized = normalizeUrl(url);
+          const validImage = await isImageUrl(normalized);
+          if (!validImage) {
+            return { input: url, status: "error", error: "URL is not a reachable image." };
+          }
+
+          const { data: duplicate } = await checked.supabase
+            .from("coloring_book_references")
+            .select("*")
+            .eq("coloring_book_id", bookId)
+            .eq("normalized_source_url", normalized)
+            .maybeSingle();
+
+          if (duplicate) {
+            return { input: url, status: "duplicate", reference: duplicate };
+          }
+
+          const { data: inserted, error } = await checked.supabase
+            .from("coloring_book_references")
+            .insert({
+              coloring_book_id: bookId,
+              source_type: "url",
+              public_url: normalized,
+              source_url: normalized,
+              normalized_source_url: normalized,
+            })
+            .select("*")
+            .single();
+
+          if (error) {
+            return { input: url, status: "error", error: error.message };
+          }
+
+          return { input: url, status: "added", reference: inserted };
+        } catch {
+          return { input: url, status: "error", error: "Invalid URL." };
+        }
+      })
+    );
+
+    return NextResponse.json({ results });
+  }
+
+  const formData = await req.formData();
+  const bookId = formData.get("bookId");
+  const files = formData.getAll("files").filter((item): item is File => item instanceof File);
+
+  if (typeof bookId !== "string" || files.length === 0) {
+    return NextResponse.json({ error: "Missing bookId or files." }, { status: 400 });
+  }
+
+  if (isMockMode()) {
+    return NextResponse.json({ results: files.map((file) => ({ name: file.name, status: "added" })) });
+  }
+
+  const checked = await ensureBookExists(bookId);
+  if ("error" in checked) return checked.error;
+
+  const results = await Promise.all(
+    files.map(async (file) => {
+      if (!file.type.startsWith("image/")) {
+        return { name: file.name, status: "error", error: "Only image uploads are supported." };
+      }
+
+      const bytes = Buffer.from(await file.arrayBuffer());
+      const fingerprint = createHash("sha256").update(bytes).digest("hex");
+
+      const { data: duplicate } = await checked.supabase
+        .from("coloring_book_references")
+        .select("*")
+        .eq("coloring_book_id", bookId)
+        .eq("storage_fingerprint", fingerprint)
+        .maybeSingle();
+
+      if (duplicate) {
+        return { name: file.name, status: "duplicate", reference: duplicate };
+      }
+
+      const ext = IMAGE_EXTENSIONS[file.type] || "png";
+      const storagePath = `coloring-books/${bookId}/references/${fingerprint}.${ext}`;
+
+      const { error: uploadError } = await checked.supabase.storage
+        .from("files")
+        .upload(storagePath, bytes, { contentType: file.type, upsert: true });
+
+      if (uploadError) {
+        return { name: file.name, status: "error", error: uploadError.message };
+      }
+
+      const { data: inserted, error: insertError } = await checked.supabase
+        .from("coloring_book_references")
+        .insert({
+          coloring_book_id: bookId,
+          source_type: "upload",
+          storage_path: storagePath,
+          storage_fingerprint: fingerprint,
+          filename: file.name,
+        })
+        .select("*")
+        .single();
+
+      if (insertError) {
+        return { name: file.name, status: "error", error: insertError.message };
+      }
+
+      return { name: file.name, status: "added", reference: inserted };
+    })
+  );
+
+  return NextResponse.json({ results });
+}
+
+export async function DELETE(req: Request) {
+  const body = await req.json().catch(() => null);
+  const bookId = typeof body?.bookId === "string" ? body.bookId : "";
+  const referenceId = typeof body?.referenceId === "string" ? body.referenceId : "";
+
+  if (!bookId || !referenceId) {
+    return NextResponse.json({ error: "Missing bookId or referenceId." }, { status: 400 });
+  }
+
+  if (isMockMode()) {
+    return NextResponse.json({ success: true });
+  }
+
+  const checked = await ensureBookExists(bookId);
+  if ("error" in checked) return checked.error;
+
+  const { data: reference } = await checked.supabase
+    .from("coloring_book_references")
+    .select("*")
+    .eq("id", referenceId)
+    .eq("coloring_book_id", bookId)
+    .maybeSingle();
+
+  if (!reference) {
+    return NextResponse.json({ error: "Reference not found." }, { status: 404 });
+  }
+
+  if (reference.storage_path) {
+    await checked.supabase.storage.from("files").remove([reference.storage_path]);
+  }
+
+  const { error } = await checked.supabase
+    .from("coloring_book_references")
+    .delete()
+    .eq("id", referenceId)
+    .eq("coloring_book_id", bookId);
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  return NextResponse.json({ success: true });
+}

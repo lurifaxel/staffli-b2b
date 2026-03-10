@@ -51,6 +51,20 @@ type ColoringBookRecord = {
   updated_at: string;
 };
 
+type WorkspaceTab = "pages" | "references" | "export";
+
+type BookReference = {
+  id: string;
+  coloring_book_id: string;
+  storage_path: string | null;
+  public_url: string | null;
+  source_type: "url" | "upload";
+  source_url: string | null;
+  filename: string | null;
+  created_at: string;
+  resolved_url: string | null;
+};
+
 const PROMPT_COUNT = 24;
 
 async function arrayBufferToBase64(buffer: ArrayBuffer): Promise<string> {
@@ -169,6 +183,13 @@ export default function ColoringBooksPage() {
 
   const [existingBooks, setExistingBooks] = useState<ColoringBookRecord[]>([]);
   const [loadingBooks, setLoadingBooks] = useState(false);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("pages");
+  const [references, setReferences] = useState<BookReference[]>([]);
+  const [loadingReferences, setLoadingReferences] = useState(false);
+  const [referenceStatus, setReferenceStatus] = useState<string | null>(null);
+  const [referenceUrlInput, setReferenceUrlInput] = useState("");
+  const [addingReferenceUrls, setAddingReferenceUrls] = useState(false);
+  const [uploadingReferences, setUploadingReferences] = useState(false);
 
   // Save last worked on book ID
   useEffect(() => {
@@ -1049,6 +1070,112 @@ export default function ColoringBooksPage() {
     }
   };
 
+  const loadReferences = useCallback(async () => {
+    if (!bookId) return;
+    setLoadingReferences(true);
+    try {
+      const res = await fetch(`/api/coloring-books/references?bookId=${bookId}`);
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload?.error || "Failed to load references.");
+      setReferences(payload.references || []);
+    } catch (err) {
+      setReferenceStatus(err instanceof Error ? err.message : "Failed to load references.");
+    } finally {
+      setLoadingReferences(false);
+    }
+  }, [bookId]);
+
+  useEffect(() => {
+    void loadReferences();
+  }, [loadReferences]);
+
+  const handleAddReferencesFromUrls = async () => {
+    const urls = referenceUrlInput
+      .split(/\s+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (!bookId || urls.length === 0) {
+      setReferenceStatus("Add one or more image URLs first.");
+      return;
+    }
+
+    setAddingReferenceUrls(true);
+    setReferenceStatus("Adding URL references...");
+    try {
+      const res = await fetch("/api/coloring-books/references", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookId, urls }),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload?.error || "Failed to add URL references.");
+      const counts = (payload.results || []).reduce((acc: Record<string, number>, item: { status: string }) => {
+        acc[item.status] = (acc[item.status] || 0) + 1;
+        return acc;
+      }, {});
+      setReferenceStatus(`URLs processed: ${counts.added || 0} added, ${counts.duplicate || 0} duplicates, ${counts.error || 0} errors.`);
+      setReferenceUrlInput("");
+      await loadReferences();
+    } catch (err) {
+      setReferenceStatus(err instanceof Error ? err.message : "Failed to add URL references.");
+    } finally {
+      setAddingReferenceUrls(false);
+    }
+  };
+
+  const handleAddReferencesFromFiles = async (files: FileList | null) => {
+    if (!bookId || !files?.length) return;
+    setUploadingReferences(true);
+    setReferenceStatus("Uploading references...");
+
+    try {
+      const formData = new FormData();
+      formData.append("bookId", bookId);
+      Array.from(files).forEach((file) => formData.append("files", file));
+      const res = await fetch("/api/coloring-books/references", {
+        method: "POST",
+        body: formData,
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload?.error || "Failed to upload references.");
+      const counts = (payload.results || []).reduce((acc: Record<string, number>, item: { status: string }) => {
+        acc[item.status] = (acc[item.status] || 0) + 1;
+        return acc;
+      }, {});
+      setReferenceStatus(`Files processed: ${counts.added || 0} added, ${counts.duplicate || 0} duplicates, ${counts.error || 0} errors.`);
+      await loadReferences();
+    } catch (err) {
+      setReferenceStatus(err instanceof Error ? err.message : "Failed to upload references.");
+    } finally {
+      setUploadingReferences(false);
+    }
+  };
+
+  const handleDeleteReference = async (referenceId: string) => {
+    if (!bookId) return;
+    setReferenceStatus("Deleting reference...");
+    try {
+      const res = await fetch("/api/coloring-books/references", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookId, referenceId }),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload?.error || "Failed to delete reference.");
+      setReferenceStatus("Reference deleted.");
+      await loadReferences();
+    } catch (err) {
+      setReferenceStatus(err instanceof Error ? err.message : "Failed to delete reference.");
+    }
+  };
+
+  const handleUseReferenceForPage = (reference: BookReference) => {
+    if (!reference.resolved_url) return;
+    setEditModalOpen(true);
+    setEditPrompt((prev) => prev || `Use this reference in the edit: ${reference.filename || reference.source_url || reference.id}`);
+    setReferenceStatus("Reference selected for current page workflow.");
+  };
+
   const handleCopyPrompts = async () => {
     setCopyStatus(null);
     if (!images.length) {
@@ -1235,6 +1362,84 @@ export default function ColoringBooksPage() {
             </div>
           </section>
 
+          <section className="rounded-lg border border-slate-200 bg-white p-4">
+            <div className="flex flex-wrap gap-2">
+              {([
+                { key: "pages", label: "Pages" },
+                { key: "references", label: "Reference Board" },
+                { key: "export", label: "Export" },
+              ] as const).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`rounded px-3 py-1.5 text-xs font-medium ${activeTab === tab.key ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"}`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {activeTab === "references" ? (
+            <section className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-700">Reference Board</h2>
+                <p className="text-xs text-slate-500">Add image references by URL or upload. These belong to the whole book.</p>
+              </div>
+              <div className="grid gap-3 md:grid-cols-[1fr_auto]">
+                <textarea
+                  value={referenceUrlInput}
+                  onChange={(event) => setReferenceUrlInput(event.target.value)}
+                  placeholder="Paste one or multiple image URLs (space/newline separated)"
+                  className="min-h-[90px] rounded border border-slate-300 px-3 py-2 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleAddReferencesFromUrls()}
+                  disabled={addingReferenceUrls}
+                  className="rounded bg-slate-900 px-4 py-2 text-xs text-white disabled:opacity-50"
+                >
+                  {addingReferenceUrls ? "Adding URLs..." : "Add URL references"}
+                </button>
+              </div>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700">
+                  {uploadingReferences ? "Uploading..." : "Upload image files"}
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(event) => void handleAddReferencesFromFiles(event.target.files)}
+                  />
+                </label>
+                {loadingReferences ? <span className="text-xs text-slate-500">Loading references...</span> : null}
+              </div>
+              {referenceStatus ? <p className="text-xs text-slate-500">{referenceStatus}</p> : null}
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {references.map((reference) => (
+                  <article key={reference.id} className="rounded border border-slate-200 bg-white p-2">
+                    <div className="aspect-square overflow-hidden rounded border border-slate-200 bg-slate-50">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={reference.resolved_url || ""} alt={reference.filename || "Reference image"} className="h-full w-full object-cover" />
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      <button type="button" onClick={() => handleUseReferenceForPage(reference)} className="rounded bg-slate-100 px-2 py-1 text-[10px]">Use in page</button>
+                      <button type="button" onClick={() => handleUseReferenceForPage(reference)} className="rounded bg-slate-100 px-2 py-1 text-[10px]">Use in edit</button>
+                      {reference.source_type === "url" && reference.source_url ? (
+                        <a href={reference.source_url} target="_blank" rel="noreferrer" className="rounded bg-slate-100 px-2 py-1 text-[10px]">Open source</a>
+                      ) : null}
+                      <button type="button" onClick={() => void handleDeleteReference(reference.id)} className="rounded bg-red-100 px-2 py-1 text-[10px] text-red-700">Delete</button>
+                    </div>
+                  </article>
+                ))}
+                {!references.length && !loadingReferences ? <p className="text-xs text-slate-500">No references yet.</p> : null}
+              </div>
+            </section>
+          ) : null}
+
+          {(activeTab === "pages" || activeTab === "export") ? (
           <section className="rounded-lg border border-slate-200 bg-white p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1465,6 +1670,18 @@ export default function ColoringBooksPage() {
                             Select a preview to edit
                           </span>
                         </div>
+                        <div className="mt-2 rounded border border-slate-200 bg-white p-2">
+                          <p className="text-[11px] font-medium text-slate-600">References (book-level)</p>
+                          <div className="mt-1 flex flex-wrap gap-2">
+                            {references.slice(0, 6).map((reference) => (
+                              <button key={reference.id} type="button" onClick={() => handleUseReferenceForPage(reference)} className="h-10 w-10 overflow-hidden rounded border border-slate-200">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={reference.resolved_url || ""} alt="Reference" className="h-full w-full object-cover" />
+                              </button>
+                            ))}
+                            {!references.length ? <span className="text-[10px] text-slate-400">No references yet. Add from Reference Board.</span> : null}
+                          </div>
+                        </div>
                         <div className="mt-3 aspect-square w-full overflow-hidden rounded border border-slate-200 bg-white relative">
                           {activeVersion ? (
                             <div className="relative h-full w-full">
@@ -1685,6 +1902,7 @@ export default function ColoringBooksPage() {
               </div>
             </div>
           </section>
+          ) : null}
 
 
         </main>
@@ -1698,6 +1916,17 @@ export default function ColoringBooksPage() {
               <p className="text-sm text-slate-500 mt-1">
                 Describe the changes you want to make. Click attempts in order: first click is Image 1, second click is Image 2.
               </p>
+              <div className="mt-3 rounded border border-slate-200 bg-slate-50 p-2">
+                <p className="text-[11px] font-medium text-slate-600">Book references</p>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {references.slice(0, 8).map((reference) => (
+                    <button key={reference.id} type="button" onClick={() => setEditPrompt((prev) => `${prev} Refer to ${reference.filename || reference.source_url || "book reference"}.`.trim())} className="h-8 w-8 overflow-hidden rounded border border-slate-200">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={reference.resolved_url || ""} alt="Reference" className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="mt-4">
                 <p className="text-xs font-medium text-slate-700 mb-2 px-1">Pick attempts from any page</p>
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">

@@ -1170,6 +1170,30 @@ export default function ColoringBooksPage() {
   };
 
   const handleUseReferenceForPage = (reference: BookReference) => {
+    const selectedPage = images[selectedIndex];
+    const referenceUrl = reference.resolved_url || reference.public_url || reference.source_url;
+    if (!selectedPage) {
+      setReferenceStatus("Select a page first.");
+      return;
+    }
+    if (!referenceUrl) {
+      setReferenceStatus("Reference image URL is not available.");
+      return;
+    }
+
+    const versionId = globalThis.crypto?.randomUUID?.() || `ver-${Date.now()}`;
+    updateImageVersion(selectedIndex, {
+      id: versionId,
+      url: referenceUrl,
+      storagePath: reference.storage_path || reference.public_url || reference.source_url || referenceUrl,
+      createdAt: new Date().toISOString(),
+      prompt: selectedPage.prompt,
+      model: reference.source_type === "upload" ? "reference-upload" : "reference-url",
+    });
+    setImageStatus(`Set page ${selectedIndex + 1} to selected reference image.`);
+  };
+
+  const handleUseReferenceForEdit = (reference: BookReference) => {
     if (!reference.resolved_url) return;
     setEditModalOpen(true);
     setEditPrompt((prev) => prev || `Use this reference in the edit: ${reference.filename || reference.source_url || reference.id}`);
@@ -1426,7 +1450,7 @@ export default function ColoringBooksPage() {
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
                       <button type="button" onClick={() => handleUseReferenceForPage(reference)} className="rounded bg-slate-100 px-2 py-1 text-[10px]">Use in page</button>
-                      <button type="button" onClick={() => handleUseReferenceForPage(reference)} className="rounded bg-slate-100 px-2 py-1 text-[10px]">Use in edit</button>
+                      <button type="button" onClick={() => handleUseReferenceForEdit(reference)} className="rounded bg-slate-100 px-2 py-1 text-[10px]">Use in edit</button>
                       {reference.source_type === "url" && reference.source_url ? (
                         <a href={reference.source_url} target="_blank" rel="noreferrer" className="rounded bg-slate-100 px-2 py-1 text-[10px]">Open source</a>
                       ) : null}
@@ -1674,10 +1698,19 @@ export default function ColoringBooksPage() {
                           <p className="text-[11px] font-medium text-slate-600">References (book-level)</p>
                           <div className="mt-1 flex flex-wrap gap-2">
                             {references.slice(0, 6).map((reference) => (
-                              <button key={reference.id} type="button" onClick={() => handleUseReferenceForPage(reference)} className="h-10 w-10 overflow-hidden rounded border border-slate-200">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={reference.resolved_url || ""} alt="Reference" className="h-full w-full object-cover" />
-                              </button>
+                              <div key={reference.id} className="flex flex-col items-center gap-1">
+                                <button type="button" onClick={() => handleUseReferenceForPage(reference)} className="h-10 w-10 overflow-hidden rounded border border-slate-200">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={reference.resolved_url || ""} alt="Reference" className="h-full w-full object-cover" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUseReferenceForEdit(reference)}
+                                  className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] text-slate-600"
+                                >
+                                  Edit
+                                </button>
+                              </div>
                             ))}
                             {!references.length ? <span className="text-[10px] text-slate-400">No references yet. Add from Reference Board.</span> : null}
                           </div>

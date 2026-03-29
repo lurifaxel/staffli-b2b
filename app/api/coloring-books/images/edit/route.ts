@@ -21,20 +21,6 @@ type GeminiGenerateContentResult = {
     }>;
 };
 
-const downloadImageSource = async (
-    supabase: NonNullable<ReturnType<typeof getSupabaseAdmin>>,
-    source: string
-) => {
-    if (source.startsWith("http://") || source.startsWith("https://")) {
-        const response = await fetch(source);
-        if (!response.ok) {
-            return { data: null, error: { message: `Failed to fetch image URL (${response.status}).` } };
-        }
-        return { data: await response.blob(), error: null };
-    }
-    return supabase.storage.from("files").download(source);
-};
-
 export async function POST(req: Request) {
     try {
         const body = await req.json().catch(() => null);
@@ -76,9 +62,9 @@ export async function POST(req: Request) {
 
             // 1. Fetch base image from Supabase
             const [{ data: imageBlob, error: downloadError }, referenceDownload] = await Promise.all([
-                downloadImageSource(supabase, baseStoragePath),
+                supabase.storage.from("files").download(baseStoragePath),
                 referenceStoragePath
-                    ? downloadImageSource(supabase, referenceStoragePath)
+                    ? supabase.storage.from("files").download(referenceStoragePath)
                     : Promise.resolve({ data: null, error: null }),
             ]);
 
@@ -173,9 +159,9 @@ export async function POST(req: Request) {
 
         // 1. Fetch base image from Supabase
         const [{ data: imageBlob, error: downloadError }, referenceDownload] = await Promise.all([
-            downloadImageSource(supabase, baseStoragePath),
+            supabase.storage.from("files").download(baseStoragePath),
             referenceStoragePath
-                ? downloadImageSource(supabase, referenceStoragePath)
+                ? supabase.storage.from("files").download(referenceStoragePath)
                 : Promise.resolve({ data: null, error: null }),
         ]);
 

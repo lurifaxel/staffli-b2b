@@ -37,9 +37,17 @@ type BookImage = {
 };
 
 type VersionRef = {
+  kind: "page-version";
   pageIndex: number;
   versionId: string;
 };
+
+type ReferenceImageRef = {
+  kind: "book-reference";
+  referenceId: string;
+};
+
+type EditImageRef = VersionRef | ReferenceImageRef;
 
 type ColoringBookRecord = {
   id: string;
@@ -151,8 +159,8 @@ export default function ColoringBooksPage() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editPrompt, setEditPrompt] = useState("");
-  const [editSlotOneRef, setEditSlotOneRef] = useState<VersionRef | null>(null);
-  const [editSlotTwoRef, setEditSlotTwoRef] = useState<VersionRef | null>(null);
+  const [editSlotOneRef, setEditSlotOneRef] = useState<EditImageRef | null>(null);
+  const [editSlotTwoRef, setEditSlotTwoRef] = useState<EditImageRef | null>(null);
   const [editPickerPageIndex, setEditPickerPageIndex] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [describingImage, setDescribingImage] = useState(false);
@@ -494,13 +502,23 @@ export default function ColoringBooksPage() {
     }
   };
 
-  const resolveVersionRef = (ref: VersionRef | null) => {
+  const resolveEditImageRef = (ref: EditImageRef | null) => {
     if (!ref) return null;
+    if (ref.kind === "book-reference") {
+      const reference = references.find((item) => item.id === ref.referenceId);
+      if (!reference || !reference.storage_path) return null;
+      return {
+        kind: "book-reference" as const,
+        reference,
+      };
+    }
+
     const page = images[ref.pageIndex];
     if (!page) return null;
     const versionIndex = page.versions.findIndex((version) => version.id === ref.versionId);
     if (versionIndex === -1) return null;
     return {
+      kind: "page-version" as const,
       page,
       pageIndex: ref.pageIndex,
       version: page.versions[versionIndex],
@@ -508,14 +526,26 @@ export default function ColoringBooksPage() {
     };
   };
 
-  const versionRefLabel = (ref: VersionRef | null) => {
-    const resolved = resolveVersionRef(ref);
+  const editImageRefLabel = (ref: EditImageRef | null) => {
+    const resolved = resolveEditImageRef(ref);
     if (!resolved) return "Not selected";
+    if (resolved.kind === "book-reference") {
+      return `Reference / ${resolved.reference.filename || resolved.reference.id}`;
+    }
     return `P${resolved.pageIndex + 1} / V${resolved.versionIndex + 1}`;
   };
 
   const assignEditSlot = (slot: 1 | 2, pageIndex: number, versionId: string) => {
-    const selectedRef = { pageIndex, versionId };
+    const selectedRef: VersionRef = { kind: "page-version", pageIndex, versionId };
+    if (slot === 1) {
+      setEditSlotOneRef(selectedRef);
+      return;
+    }
+    setEditSlotTwoRef(selectedRef);
+  };
+
+  const assignEditReferenceSlot = (slot: 1 | 2, referenceId: string) => {
+    const selectedRef: ReferenceImageRef = { kind: "book-reference", referenceId };
     if (slot === 1) {
       setEditSlotOneRef(selectedRef);
       return;
@@ -526,19 +556,37 @@ export default function ColoringBooksPage() {
   const handleEditSubmit = async () => {
     const selectedIndex = images.findIndex((item) => item.id === selectedImageId);
     if (regeneratingIndex !== null || !editPrompt.trim() || selectedIndex === -1) return;
-    const baseSelection = resolveVersionRef(editSlotOneRef);
+    const baseSelection = resolveEditImageRef(editSlotOneRef);
     if (!baseSelection) {
       setImageStatus("Generate an image first before editing.");
       return;
     }
 
-    const referenceSelection = resolveVersionRef(editSlotTwoRef);
+    const referenceSelection = resolveEditImageRef(editSlotTwoRef);
     const referenceVersion =
       referenceSelection &&
-      !(referenceSelection.pageIndex === baseSelection.pageIndex &&
-        referenceSelection.version.id === baseSelection.version.id)
-        ? referenceSelection.version
+      !(
+        referenceSelection.kind === "page-version" &&
+        baseSelection.kind === "page-version" &&
+        referenceSelection.pageIndex === baseSelection.pageIndex &&
+        referenceSelection.version.id === baseSelection.version.id
+      )
+        ? (
+          referenceSelection.kind === "page-version"
+            ? referenceSelection.version
+            : { storagePath: referenceSelection.reference.storage_path }
+        )
         : undefined;
+
+    const baseStoragePath =
+      baseSelection.kind === "page-version"
+        ? baseSelection.version.storagePath
+        : baseSelection.reference.storage_path;
+
+    if (!baseStoragePath) {
+      setImageStatus("Selected base image is missing a stored file.");
+      return;
+    }
 
     setIsEditing(true);
     setImageStatus(null);
@@ -553,7 +601,7 @@ export default function ColoringBooksPage() {
           bookId,
           index: selectedIndex,
           prompt: editPrompt,
-          baseStoragePath: baseSelection.version.storagePath,
+          baseStoragePath,
           referenceStoragePath: referenceVersion?.storagePath,
           provider: imageProvider,
         }),
@@ -769,6 +817,7 @@ export default function ColoringBooksPage() {
     setEditSlotOneRef(
       baseVersion
         ? {
+          kind: "page-version",
           pageIndex: selectedIndex,
           versionId: baseVersion.id,
         }
@@ -1149,13 +1198,13 @@ export default function ColoringBooksPage() {
 
   const handleUseReferenceForPage = (reference: BookReference) => {
     const selectedPage = images[selectedIndex];
-    const referenceUrl = reference.resolved_url || reference.public_url || reference.source_url;
+    const referenceUrl = reference.resolved_url;
     if (!selectedPage) {
       setReferenceStatus("Select a page first.");
       return;
     }
-    if (!referenceUrl) {
-      setReferenceStatus("Reference image URL is not available.");
+    if (!referenceUrl || !reference.storage_path) {
+      setReferenceStatus("Reference image is not stored yet.");
       return;
     }
 
@@ -1163,7 +1212,7 @@ export default function ColoringBooksPage() {
     updateImageVersion(selectedIndex, {
       id: versionId,
       url: referenceUrl,
-      storagePath: reference.storage_path || reference.public_url || reference.source_url || referenceUrl,
+      storagePath: reference.storage_path,
       createdAt: new Date().toISOString(),
       prompt: selectedPage.prompt,
       model: reference.source_type === "upload" ? "reference-upload" : "reference-url",
@@ -1172,10 +1221,13 @@ export default function ColoringBooksPage() {
   };
 
   const handleUseReferenceForEdit = (reference: BookReference) => {
-    if (!reference.resolved_url) return;
-    setEditModalOpen(true);
-    setEditPrompt((prev) => prev || `Use this reference in the edit: ${reference.filename || reference.source_url || reference.id}`);
-    setReferenceStatus("Reference selected for current page workflow.");
+    if (!reference.storage_path) {
+      setReferenceStatus("Reference image is not stored yet.");
+      return;
+    }
+    openEditModal();
+    setEditSlotTwoRef({ kind: "book-reference", referenceId: reference.id });
+    setReferenceStatus("Reference selected as Image 2 for the current edit.");
   };
 
   const handleCopyPrompts = async () => {
@@ -1931,7 +1983,13 @@ export default function ColoringBooksPage() {
                 <p className="text-[11px] font-medium text-slate-600">Book references</p>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {references.slice(0, 8).map((reference) => (
-                    <button key={reference.id} type="button" onClick={() => setEditPrompt((prev) => `${prev} Refer to ${reference.filename || reference.source_url || "book reference"}.`.trim())} className="h-8 w-8 overflow-hidden rounded border border-slate-200">
+                    <button
+                      key={reference.id}
+                      type="button"
+                      onClick={() => assignEditReferenceSlot(2, reference.id)}
+                      className="h-8 w-8 overflow-hidden rounded border border-slate-200"
+                      title="Use as Image 2"
+                    >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={reference.resolved_url || ""} alt="Reference" className="h-full w-full object-cover" />
                     </button>
@@ -1956,7 +2014,7 @@ export default function ColoringBooksPage() {
                           Clear
                         </button>
                       </div>
-                      <div>{versionRefLabel(editSlotOneRef)}</div>
+                      <div>{editImageRefLabel(editSlotOneRef)}</div>
                     </div>
                     <div className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600">
                       <div className="flex items-center justify-between">
@@ -1969,7 +2027,7 @@ export default function ColoringBooksPage() {
                           Clear
                         </button>
                       </div>
-                      <div>{versionRefLabel(editSlotTwoRef)}</div>
+                      <div>{editImageRefLabel(editSlotTwoRef)}</div>
                     </div>
                   </div>
 
@@ -2017,11 +2075,13 @@ export default function ColoringBooksPage() {
                         <div className="mt-3 grid grid-cols-4 gap-2 max-h-[320px] overflow-y-auto p-1">
                           {versions.map((version, index) => {
                             const isSlotOne =
-                              editSlotOneRef?.pageIndex === activePickerPageIndex &&
-                              editSlotOneRef?.versionId === version.id;
+                              editSlotOneRef?.kind === "page-version" &&
+                              editSlotOneRef.pageIndex === activePickerPageIndex &&
+                              editSlotOneRef.versionId === version.id;
                             const isSlotTwo =
-                              editSlotTwoRef?.pageIndex === activePickerPageIndex &&
-                              editSlotTwoRef?.versionId === version.id;
+                              editSlotTwoRef?.kind === "page-version" &&
+                              editSlotTwoRef.pageIndex === activePickerPageIndex &&
+                              editSlotTwoRef.versionId === version.id;
 
                             return (
                               <div
@@ -2134,7 +2194,7 @@ export default function ColoringBooksPage() {
                 <button
                   type="button"
                   onClick={() => void handleEditSubmit()}
-                  disabled={!editPrompt.trim() || isEditing || !resolveVersionRef(editSlotOneRef)}
+                  disabled={!editPrompt.trim() || isEditing || !resolveEditImageRef(editSlotOneRef)}
                   className="rounded-lg bg-slate-900 px-6 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-50 flex items-center gap-2 transition-all"
                 >
                   {isEditing && (

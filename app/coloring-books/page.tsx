@@ -1146,25 +1146,66 @@ export default function ColoringBooksPage() {
     selectionOffsetRef.current = null;
   };
 
-  const handleApplyManualEdit = () => {
+  const handleApplyManualEdit = async () => {
     const canvas = editorCanvasRef.current;
     if (!canvas) return;
     const item = images[selectedIndex];
     if (!item) return;
-    const dataUrl = canvas.toDataURL("image/png");
+
     setIsApplyingManualEdit(true);
-    updateImageVersion(selectedIndex, {
-      id: globalThis.crypto?.randomUUID?.() || `ver-${Date.now()}`,
-      url: dataUrl,
-      storagePath: `manual/${bookId}/image-${selectedIndex}/${Date.now()}.png`,
-      createdAt: new Date().toISOString(),
-      prompt: `${item.prompt} [Manual edit]`,
-      model: "manual-canvas",
-    });
-    setImageStatus(`Manual edits saved as a new version for page ${selectedIndex + 1}.`);
-    setSelectionBox(null);
-    setDraftSelectionBox(null);
-    setTimeout(() => setIsApplyingManualEdit(false), 250);
+    setImageStatus(null);
+
+    try {
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((nextBlob) => {
+          if (nextBlob) {
+            resolve(nextBlob);
+            return;
+          }
+          reject(new Error("Failed to render manual edit."));
+        }, "image/png");
+      });
+
+      const file = new File([blob], `manual-edit-${selectedIndex + 1}.png`, {
+        type: "image/png",
+      });
+      const prompt = `${item.prompt} [Manual edit]`;
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("bookId", bookId);
+      formData.append("index", selectedIndex.toString());
+      formData.append("prompt", prompt);
+
+      const res = await fetch("/api/coloring-books/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.error || "Failed to save manual edit.");
+      }
+
+      let imageUrl = payload.imageUrl;
+      if (mockModeEnabled) {
+        imageUrl = await blobToDataUrl(blob);
+      }
+
+      updateImageVersion(selectedIndex, {
+        id: globalThis.crypto?.randomUUID?.() || `ver-${Date.now()}`,
+        url: imageUrl,
+        storagePath: payload.storagePath,
+        createdAt: payload.createdAt || new Date().toISOString(),
+        prompt: payload.prompt || prompt,
+        model: "manual-canvas",
+      });
+      setImageStatus(`Manual edits saved as a new version for page ${selectedIndex + 1}.`);
+      setSelectionBox(null);
+      setDraftSelectionBox(null);
+    } catch (err) {
+      setImageStatus(err instanceof Error ? err.message : "Failed to save manual edit.");
+    } finally {
+      setTimeout(() => setIsApplyingManualEdit(false), 250);
+    }
   };
 
   const handleResetManualCanvas = useCallback(() => {

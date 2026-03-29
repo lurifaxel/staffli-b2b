@@ -191,6 +191,7 @@ export default function ColoringBooksPage() {
 
   const [existingBooks, setExistingBooks] = useState<ColoringBookRecord[]>([]);
   const [loadingBooks, setLoadingBooks] = useState(false);
+  const [isBookSaved, setIsBookSaved] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("pages");
   const [references, setReferences] = useState<BookReference[]>([]);
   const [loadingReferences, setLoadingReferences] = useState(false);
@@ -302,6 +303,7 @@ export default function ColoringBooksPage() {
 
   const handleSelectBook = (book: ColoringBookRecord) => {
     setBookId(book.id);
+    setIsBookSaved(true);
     setOrganization(book.organization);
     setSelectedLeadId(book.lead_id);
     setThemePrompt(book.theme_prompt || "");
@@ -853,6 +855,7 @@ export default function ColoringBooksPage() {
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || "Failed to save book.");
+      setIsBookSaved(true);
       setSaveStatus("Book saved successfully.");
       setShowSavedFeedback(true);
       setTimeout(() => setShowSavedFeedback(false), 2000);
@@ -870,9 +873,12 @@ export default function ColoringBooksPage() {
 
   const handleNewBook = () => {
     setBookId(globalThis.crypto?.randomUUID?.() || `book-${Date.now()}`);
+    setIsBookSaved(false);
     setImages([]);
     setThemePrompt("");
     setStylePrompt("");
+    setReferences([]);
+    setReferenceStatus("Save the book before adding references.");
     setSaveStatus("Started a new book.");
   };
 
@@ -1098,7 +1104,10 @@ export default function ColoringBooksPage() {
   };
 
   const loadReferences = useCallback(async () => {
-    if (!bookId) return;
+    if (!bookId || !isBookSaved) {
+      setReferences([]);
+      return;
+    }
     setLoadingReferences(true);
     try {
       const res = await fetch(`/api/coloring-books/references?bookId=${bookId}`);
@@ -1110,13 +1119,22 @@ export default function ColoringBooksPage() {
     } finally {
       setLoadingReferences(false);
     }
-  }, [bookId]);
+  }, [bookId, isBookSaved]);
 
   useEffect(() => {
     void loadReferences();
   }, [loadReferences]);
 
+  const ensureReferencesEnabled = () => {
+    if (isBookSaved) {
+      return true;
+    }
+    setReferenceStatus("Save the book before adding references.");
+    return false;
+  };
+
   const handleAddReferencesFromUrls = async () => {
+    if (!ensureReferencesEnabled()) return;
     const urls = referenceUrlInput
       .split(/\s+/)
       .map((item) => item.trim())
@@ -1151,6 +1169,7 @@ export default function ColoringBooksPage() {
   };
 
   const handleAddReferencesFromFiles = async (files: FileList | null) => {
+    if (!ensureReferencesEnabled()) return;
     if (!bookId || !files?.length) return;
     setUploadingReferences(true);
     setReferenceStatus("Uploading references...");
@@ -1179,6 +1198,7 @@ export default function ColoringBooksPage() {
   };
 
   const handleDeleteReference = async (referenceId: string) => {
+    if (!ensureReferencesEnabled()) return;
     if (!bookId) return;
     setReferenceStatus("Deleting reference...");
     try {
@@ -1197,6 +1217,7 @@ export default function ColoringBooksPage() {
   };
 
   const handleUseReferenceForPage = (reference: BookReference) => {
+    if (!ensureReferencesEnabled()) return;
     const selectedPage = images[selectedIndex];
     const referenceUrl = reference.resolved_url;
     if (!selectedPage) {
@@ -1221,6 +1242,7 @@ export default function ColoringBooksPage() {
   };
 
   const handleUseReferenceForEdit = (reference: BookReference) => {
+    if (!ensureReferencesEnabled()) return;
     if (!reference.storage_path) {
       setReferenceStatus("Reference image is not stored yet.");
       return;
@@ -1440,6 +1462,9 @@ export default function ColoringBooksPage() {
               <div>
                 <h2 className="text-sm font-semibold text-slate-700">Reference Board</h2>
                 <p className="text-xs text-slate-500">Add image references by URL or upload. These belong to the whole book.</p>
+                {!isBookSaved ? (
+                  <p className="mt-1 text-xs text-amber-700">Save the book before adding references.</p>
+                ) : null}
               </div>
               <div className="grid gap-3 md:grid-cols-[1fr_auto]">
                 <textarea
@@ -1451,20 +1476,21 @@ export default function ColoringBooksPage() {
                 <button
                   type="button"
                   onClick={() => void handleAddReferencesFromUrls()}
-                  disabled={addingReferenceUrls}
+                  disabled={addingReferenceUrls || !isBookSaved}
                   className="rounded bg-slate-900 px-4 py-2 text-xs text-white disabled:opacity-50"
                 >
                   {addingReferenceUrls ? "Adding URLs..." : "Add URL references"}
                 </button>
               </div>
               <div className="flex items-center gap-3">
-                <label className="inline-flex cursor-pointer items-center rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700">
+                <label className={`inline-flex items-center rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 ${isBookSaved ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}>
                   {uploadingReferences ? "Uploading..." : "Upload image files"}
                   <input
                     type="file"
                     multiple
                     accept="image/*"
                     className="hidden"
+                    disabled={!isBookSaved}
                     onChange={(event) => void handleAddReferencesFromFiles(event.target.files)}
                   />
                 </label>

@@ -29,6 +29,26 @@ const normalizeUrl = (raw: string) => {
   return parsed.toString();
 };
 
+const filenameFromUrl = (url: string) => {
+  try {
+    const pathname = new URL(url).pathname;
+    const lastSegment = pathname.split("/").filter(Boolean).pop();
+    return lastSegment || "reference-image";
+  } catch {
+    return "reference-image";
+  }
+};
+
+const extensionFromUrl = (url: string) => {
+  try {
+    const pathname = new URL(url).pathname;
+    const match = pathname.match(/\.([a-zA-Z0-9]+)$/);
+    return match?.[1]?.toLowerCase() || null;
+  } catch {
+    return null;
+  }
+};
+
 const ensureBookExists = async (bookId: string) => {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
@@ -61,6 +81,77 @@ const isImageUrl = async (url: string) => {
   return get.ok && getType.startsWith("image/");
 };
 
+const storeRemoteReference = async (
+  supabase: NonNullable<ReturnType<typeof getSupabaseAdmin>>,
+  bookId: string,
+  normalizedUrl: string
+) => {
+  const response = await fetch(normalizedUrl);
+  if (!response.ok) {
+    throw new Error(`Failed to download image URL (${response.status}).`);
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.startsWith("image/")) {
+    throw new Error("URL does not point to an image.");
+  }
+
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const fingerprint = createHash("sha256").update(bytes).digest("hex");
+  const ext =
+    IMAGE_EXTENSIONS[contentType] || extensionFromUrl(normalizedUrl) || "png";
+  const storagePath = `coloring-books/${bookId}/references/${fingerprint}.${ext}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from("files")
+    .upload(storagePath, bytes, { contentType, upsert: true });
+
+  if (uploadError) {
+    throw new Error(uploadError.message);
+  }
+
+  return {
+    storagePath,
+    fingerprint,
+    filename: filenameFromUrl(normalizedUrl),
+  };
+};
+
+const backfillStoredReference = async (
+  supabase: NonNullable<ReturnType<typeof getSupabaseAdmin>>,
+  row: ReferenceRow
+) => {
+  if (row.storage_path || !row.source_url) {
+    return row;
+  }
+
+  const normalizedUrl = normalizeUrl(row.source_url);
+  const stored = await storeRemoteReference(
+    supabase,
+    row.coloring_book_id,
+    normalizedUrl
+  );
+
+  const { data: updated, error } = await supabase
+    .from("coloring_book_references")
+    .update({
+      storage_path: stored.storagePath,
+      storage_fingerprint: stored.fingerprint,
+      filename: row.filename || stored.filename,
+      normalized_source_url: normalizedUrl,
+      public_url: null,
+    })
+    .eq("id", row.id)
+    .select("*")
+    .single();
+
+  if (error || !updated) {
+    throw new Error(error?.message || "Failed to update stored reference.");
+  }
+
+  return updated as ReferenceRow;
+};
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const bookId = searchParams.get("bookId");
@@ -87,7 +178,8 @@ export async function GET(req: Request) {
 
   const rows = (data || []) as ReferenceRow[];
   const references = await Promise.all(
-    rows.map(async (row) => {
+    rows.map(async (originalRow) => {
+      const row = await backfillStoredReference(checked.supabase, originalRow);
       if (row.storage_path) {
         const { data: signed } = await checked.supabase.storage
           .from("files")
@@ -140,12 +232,21 @@ export async function POST(req: Request) {
             return { input: url, status: "duplicate", reference: duplicate };
           }
 
+          const stored = await storeRemoteReference(
+            checked.supabase,
+            bookId,
+            normalized
+          );
+
           const { data: inserted, error } = await checked.supabase
             .from("coloring_book_references")
             .insert({
               coloring_book_id: bookId,
               source_type: "url",
-              public_url: normalized,
+              storage_path: stored.storagePath,
+              storage_fingerprint: stored.fingerprint,
+              filename: stored.filename,
+              public_url: null,
               source_url: normalized,
               normalized_source_url: normalized,
             })

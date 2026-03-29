@@ -23,6 +23,14 @@ type ReferenceRow = {
   created_at: string;
 };
 
+type StoredImageVersion = {
+  storagePath?: unknown;
+};
+
+type StoredBookPage = {
+  versions?: unknown;
+};
+
 const IMAGE_EXTENSIONS: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -234,6 +242,23 @@ const backfillStoredReference = async (
   }
 
   return updated as ReferenceRow;
+};
+
+const structureUsesStoragePath = (structure: unknown, storagePath: string) => {
+  if (!Array.isArray(structure)) {
+    return false;
+  }
+
+  return structure.some((page) => {
+    const versions = (page as StoredBookPage)?.versions;
+    if (!Array.isArray(versions)) {
+      return false;
+    }
+
+    return versions.some(
+      (version) => (version as StoredImageVersion)?.storagePath === storagePath
+    );
+  });
 };
 
 export async function GET(req: Request) {
@@ -507,8 +532,22 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ error: "Reference not found." }, { status: 404 });
   }
 
+  let storagePathStillUsed = false;
   if (reference.storage_path) {
-    await checked.supabase.storage.from("files").remove([reference.storage_path]);
+    const { data: book, error: bookError } = await checked.supabase
+      .from("coloring_books")
+      .select("structure")
+      .eq("id", bookId)
+      .maybeSingle();
+
+    if (bookError) {
+      return NextResponse.json({ error: bookError.message }, { status: 500 });
+    }
+
+    storagePathStillUsed = structureUsesStoragePath(
+      book?.structure,
+      reference.storage_path
+    );
   }
 
   const { error } = await checked.supabase
@@ -519,6 +558,16 @@ export async function DELETE(req: Request) {
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  if (reference.storage_path && !storagePathStillUsed) {
+    const { error: removeError } = await checked.supabase.storage
+      .from("files")
+      .remove([reference.storage_path]);
+
+    if (removeError) {
+      return NextResponse.json({ error: removeError.message }, { status: 500 });
+    }
   }
 
   return NextResponse.json({ success: true });

@@ -2,6 +2,13 @@ import { createHash } from "crypto";
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
 import { isMockMode } from "@/app/lib/mockMode";
+import {
+  deleteMockBookReference,
+  findMockBookReferenceByFingerprint,
+  findMockBookReferenceByUrl,
+  insertMockBookReference,
+  listMockBookReferences,
+} from "@/app/lib/mockColoringBookReferences";
 
 type ReferenceRow = {
   id: string;
@@ -160,7 +167,7 @@ export async function GET(req: Request) {
   }
 
   if (isMockMode()) {
-    return NextResponse.json({ references: [] });
+    return NextResponse.json({ references: listMockBookReferences(bookId) });
   }
 
   const checked = await ensureBookExists(bookId);
@@ -206,7 +213,33 @@ export async function POST(req: Request) {
     }
 
     if (isMockMode()) {
-      return NextResponse.json({ results: urls.map((url) => ({ url, status: "added" })) });
+      const results = urls.map((url) => {
+        try {
+          const normalized = normalizeUrl(url);
+          const duplicate = findMockBookReferenceByUrl(bookId, normalized);
+          if (duplicate) {
+            return { input: url, status: "duplicate", reference: duplicate };
+          }
+
+          const reference = insertMockBookReference({
+            coloring_book_id: bookId,
+            storage_path: `mock/coloring-books/${bookId}/references/${Date.now()}.url`,
+            public_url: null,
+            source_type: "url",
+            source_url: normalized,
+            normalized_source_url: normalized,
+            storage_fingerprint: null,
+            filename: filenameFromUrl(normalized),
+            resolved_url: normalized,
+          });
+
+          return { input: url, status: "added", reference };
+        } catch {
+          return { input: url, status: "error", error: "Invalid URL." };
+        }
+      });
+
+      return NextResponse.json({ results });
     }
 
     const checked = await ensureBookExists(bookId);
@@ -276,7 +309,37 @@ export async function POST(req: Request) {
   }
 
   if (isMockMode()) {
-    return NextResponse.json({ results: files.map((file) => ({ name: file.name, status: "added" })) });
+    const results = await Promise.all(
+      files.map(async (file) => {
+        if (!file.type.startsWith("image/")) {
+          return { name: file.name, status: "error", error: "Only image uploads are supported." };
+        }
+
+        const bytes = Buffer.from(await file.arrayBuffer());
+        const fingerprint = createHash("sha256").update(bytes).digest("hex");
+        const duplicate = findMockBookReferenceByFingerprint(bookId, fingerprint);
+        if (duplicate) {
+          return { name: file.name, status: "duplicate", reference: duplicate };
+        }
+
+        const dataUrl = `data:${file.type};base64,${bytes.toString("base64")}`;
+        const reference = insertMockBookReference({
+          coloring_book_id: bookId,
+          storage_path: `mock/coloring-books/${bookId}/references/${fingerprint}`,
+          public_url: null,
+          source_type: "upload",
+          source_url: null,
+          normalized_source_url: null,
+          storage_fingerprint: fingerprint,
+          filename: file.name,
+          resolved_url: dataUrl,
+        });
+
+        return { name: file.name, status: "added", reference };
+      })
+    );
+
+    return NextResponse.json({ results });
   }
 
   const checked = await ensureBookExists(bookId);
@@ -346,6 +409,10 @@ export async function DELETE(req: Request) {
   }
 
   if (isMockMode()) {
+    const deleted = deleteMockBookReference(bookId, referenceId);
+    if (!deleted) {
+      return NextResponse.json({ error: "Reference not found." }, { status: 404 });
+    }
     return NextResponse.json({ success: true });
   }
 

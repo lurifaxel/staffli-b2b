@@ -53,6 +53,7 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 * **AI & Search:** [Gemini API](https://ai.google.dev/gemini-api/docs) (Logic, Imagen 4 for images) + [Tavily API](https://tavily.com) (Live Web Search)
 * **Email Backend:** `imap-simple` (IMAP Connection) + `mailcomposer` (MIME generation)
 * **PDF Generation:** `jspdf` / `html2canvas`
+* **E2E Testing:** `@playwright/test` (Chromium smoke coverage in mock mode)
 
 ---
 
@@ -127,7 +128,7 @@ When mock mode is enabled, the app reads sample leads from `leads.csv`, stores C
 ```bash
 npm install
 # Installs dependencies including:
-# @supabase/supabase-js @tavily/core @google/genai imap-simple mailcomposer jspdf
+# @supabase/supabase-js @tavily/core @google/genai imap-simple mailcomposer jspdf @playwright/test
 
 ```
 
@@ -139,6 +140,54 @@ npm run dev
 ```
 
 Open [http://localhost:3000](https://www.google.com/search?q=http://localhost:3000) to view the dashboard.
+
+### 4. Testing
+
+This repo currently uses Playwright for end-to-end smoke testing.
+
+The current suite:
+- runs the app in production mode
+- uses local mock data
+- bypasses auth
+- simulates external integrations so it does not need Supabase, IMAP, Tavily, or Gemini keys
+
+Install the browser once:
+
+```bash
+npm run test:e2e:install
+```
+
+Run the suite:
+
+```bash
+npm run test:e2e
+```
+
+Run it headed:
+
+```bash
+npm run test:e2e:headed
+```
+
+Current test coverage includes:
+- route navigation smoke coverage
+- lead email draft and send flow in mock mode
+- organization research refresh flow in mock mode
+- coloring-book prompt generation and save flow in mock mode
+
+Database safety rule:
+- Tests must never modify, overwrite, or delete database data that was not created by that specific test run.
+- If a test needs database records, it must create its own isolated test data first.
+- A test may only clean up records that it created itself.
+- Reusing, mutating, or deleting shared dev, staging, or production-like records is forbidden.
+- Prefer mock mode whenever the behavior under test does not require a real database.
+
+If you add tests that use a real database:
+- Use unique test-owned identifiers so records can be traced to the test that created them.
+- Keep setup and cleanup scoped to those test-owned records only.
+- Fail the test rather than falling back to broad deletes or broad updates.
+
+See [tests/e2e/README.md](/Users/axel/Dev/staffli-b2b/tests/e2e/README.md) for the Playwright testing guide and conventions.
 
 ---
 

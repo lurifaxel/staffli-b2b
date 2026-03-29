@@ -1,4 +1,6 @@
 import { createHash } from "crypto";
+import { lookup } from "dns/promises";
+import { isIP } from "net";
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/app/lib/supabaseServer";
 import { isMockMode } from "@/app/lib/mockMode";
@@ -29,11 +31,84 @@ const IMAGE_EXTENSIONS: Record<string, string> = {
   "image/svg+xml": "svg",
 };
 
+const BLOCKED_HOSTNAMES = new Set([
+  "localhost",
+  "metadata.google.internal",
+]);
+
+const isBlockedIpAddress = (ip: string) => {
+  const normalized = ip.toLowerCase().split("%")[0];
+
+  if (normalized.startsWith("::ffff:")) {
+    return isBlockedIpAddress(normalized.slice(7));
+  }
+
+  if (isIP(normalized) === 4) {
+    const octets = normalized.split(".").map((part) => Number(part));
+    const [a, b] = octets;
+
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 198 && (b === 18 || b === 19))
+    );
+  }
+
+  if (isIP(normalized) === 6) {
+    return (
+      normalized === "::" ||
+      normalized === "::1" ||
+      normalized.startsWith("fc") ||
+      normalized.startsWith("fd") ||
+      normalized.startsWith("fe80:") ||
+      normalized.startsWith("fec0:")
+    );
+  }
+
+  return false;
+};
+
 const normalizeUrl = (raw: string) => {
   const parsed = new URL(raw.trim());
   parsed.hash = "";
   parsed.searchParams.sort();
   return parsed.toString();
+};
+
+const assertSafeRemoteUrl = async (raw: string) => {
+  const parsed = new URL(raw.trim());
+
+  if (!["http:", "https:"].includes(parsed.protocol)) {
+    throw new Error("Only http and https image URLs are supported.");
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new Error("Image URLs cannot include credentials.");
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (BLOCKED_HOSTNAMES.has(hostname) || hostname.endsWith(".localhost")) {
+    throw new Error("Image URL points to a blocked host.");
+  }
+
+  if (isIP(hostname)) {
+    if (isBlockedIpAddress(hostname)) {
+      throw new Error("Image URL points to a blocked host.");
+    }
+    return normalizeUrl(parsed.toString());
+  }
+
+  const records = await lookup(hostname, { all: true, verbatim: true });
+  if (!records.length || records.some((record) => isBlockedIpAddress(record.address))) {
+    throw new Error("Image URL points to a blocked host.");
+  }
+
+  return normalizeUrl(parsed.toString());
 };
 
 const filenameFromUrl = (url: string) => {
@@ -76,11 +151,12 @@ const ensureBookExists = async (bookId: string) => {
 };
 
 const isImageUrl = async (url: string) => {
-  const head = await fetch(url, { method: "HEAD" });
+  const safeUrl = await assertSafeRemoteUrl(url);
+  const head = await fetch(safeUrl, { method: "HEAD" });
   const contentType = head.headers.get("content-type") || "";
   if (head.ok && contentType.startsWith("image/")) return true;
 
-  const get = await fetch(url, {
+  const get = await fetch(safeUrl, {
     method: "GET",
     headers: { Range: "bytes=0-0" },
   });
@@ -93,7 +169,8 @@ const storeRemoteReference = async (
   bookId: string,
   normalizedUrl: string
 ) => {
-  const response = await fetch(normalizedUrl);
+  const safeUrl = await assertSafeRemoteUrl(normalizedUrl);
+  const response = await fetch(safeUrl);
   if (!response.ok) {
     throw new Error(`Failed to download image URL (${response.status}).`);
   }
@@ -120,7 +197,7 @@ const storeRemoteReference = async (
   return {
     storagePath,
     fingerprint,
-    filename: filenameFromUrl(normalizedUrl),
+    filename: filenameFromUrl(safeUrl),
   };
 };
 
@@ -248,7 +325,7 @@ export async function POST(req: Request) {
     const results = await Promise.all(
       urls.map(async (url) => {
         try {
-          const normalized = normalizeUrl(url);
+          const normalized = await assertSafeRemoteUrl(url);
           const validImage = await isImageUrl(normalized);
           if (!validImage) {
             return { input: url, status: "error", error: "URL is not a reachable image." };

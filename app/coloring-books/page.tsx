@@ -1115,10 +1115,15 @@ export default function ColoringBooksPage() {
       if (!res.ok) throw new Error(payload?.error || "Failed to load references.");
       setReferences(payload.references || []);
     } catch (err) {
+      setReferences([]);
       setReferenceStatus(err instanceof Error ? err.message : "Failed to load references.");
     } finally {
       setLoadingReferences(false);
     }
+  }, [bookId, isBookSaved]);
+
+  useEffect(() => {
+    setReferences([]);
   }, [bookId, isBookSaved]);
 
   useEffect(() => {

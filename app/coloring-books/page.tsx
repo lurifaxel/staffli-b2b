@@ -1549,9 +1549,11 @@ export default function ColoringBooksPage() {
         prompt: payload.prompt || prompt,
         model: "manual-canvas",
       };
-      const nextImages = appendVersionToImages(images, selectedIndex, nextVersion);
-
-      setImages(nextImages);
+      let nextImages: BookImage[] = [];
+      setImages((prev) => {
+        nextImages = appendVersionToImages(prev, selectedIndex, nextVersion);
+        return nextImages;
+      });
       if (saveBookAfter) {
         await saveBookWithStructureRef.current(nextImages);
       }

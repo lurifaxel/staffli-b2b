@@ -28,7 +28,6 @@
   "devDependencies": {
     "@playwright/test": "^1.58.2",
     "@tailwindcss/postcss": "^4",
-    "@playwright/test": "^1.56.1",
     "@types/imap-simple": "^4.2.10",
     "@types/node": "^20",
     "@types/react": "^19",

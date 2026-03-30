@@ -12,6 +12,15 @@ const setColorInputValue = async (page: Page, value: string) => {
   }, value);
 };
 
+const setRangeInputValue = async (page: Page, label: string, value: number) => {
+  await page.getByLabel(label).evaluate((input, nextValue) => {
+    const element = input as HTMLInputElement;
+    element.value = String(nextValue);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
+};
+
 const getCanvasPixel = async (
   page: Page,
   x: number,
@@ -75,6 +84,29 @@ const dragCanvasPoint = async (
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 8 });
   await page.mouse.up();
+};
+
+const drawCanvasRect = async (
+  page: Page,
+  backgroundColor: string,
+  rectColor: string,
+  rect: { x: number; y: number; width: number; height: number },
+) => {
+  await page.getByLabel(/Manual editor for coloring page/).evaluate(
+    (canvas, payload) => {
+      const element = canvas as HTMLCanvasElement;
+      const ctx = element.getContext("2d");
+      if (!ctx) {
+        throw new Error("Canvas context unavailable.");
+      }
+      ctx.clearRect(0, 0, element.width, element.height);
+      ctx.fillStyle = payload.backgroundColor;
+      ctx.fillRect(0, 0, element.width, element.height);
+      ctx.fillStyle = payload.rectColor;
+      ctx.fillRect(payload.rect.x, payload.rect.y, payload.rect.width, payload.rect.height);
+    },
+    { backgroundColor, rectColor, rect },
+  );
 };
 
 const prepareEditableColoringPage = async (page: Page) => {
@@ -188,6 +220,55 @@ test("fill and eraser tools update canvas pixels", async ({ page }) => {
   await expect
     .poll(() => getCanvasPixel(page, samplePoint.x, samplePoint.y))
     .toBe(originalPixel);
+});
+
+test("unsaved manual edits survive unrelated prompt updates", async ({ page }) => {
+  test.setTimeout(60_000);
+
+  await prepareEditableColoringPage(page);
+
+  const samplePoint = { x: 820, y: 820 };
+  await setColorInputValue(page, "#ff0000");
+  await page.getByRole("button", { name: "draw" }).click();
+  await clickCanvasPoint(page, samplePoint.x, samplePoint.y);
+  await expect
+    .poll(() => getCanvasPixel(page, samplePoint.x, samplePoint.y))
+    .toBe("#ff0000");
+
+  const promptField = page.locator("textarea").last();
+  await promptField.focus();
+  await promptField.press("End");
+  await promptField.type(" updated");
+
+  await expect
+    .poll(() => getCanvasPixel(page, samplePoint.x, samplePoint.y))
+    .toBe("#ff0000");
+});
+
+test("dark fill still spreads when closure sensitivity is high", async ({ page }) => {
+  test.setTimeout(60_000);
+
+  await prepareEditableColoringPage(page);
+
+  await drawCanvasRect(
+    page,
+    "#ffffff",
+    "#f0f0f0",
+    { x: 400, y: 400, width: 180, height: 180 },
+  );
+  await expect
+    .poll(() => getCanvasPixel(page, 450, 450))
+    .toBe("#f0f0f0");
+  await setRangeInputValue(page, "Edge bleed", 0);
+  await setRangeInputValue(page, "Closure sensitivity", 8);
+  await setRangeInputValue(page, "Fill tolerance", 0);
+  await setColorInputValue(page, "#111111");
+  await page.getByRole("button", { name: "fill" }).click();
+  await clickCanvasPoint(page, 450, 450);
+
+  await expect
+    .poll(() => getCanvasPixel(page, 560, 560))
+    .toBe("#111111");
 });
 
 test("selection tool moves drawn content to a new canvas position", async ({

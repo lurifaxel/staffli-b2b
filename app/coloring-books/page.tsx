@@ -209,6 +209,7 @@ export default function ColoringBooksPage() {
   const editorUndoStackRef = useRef<ImageData[]>([]);
   const editorRedoStackRef = useRef<ImageData[]>([]);
   const colorSamplerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const manualCanvasResetTokenRef = useRef(0);
   const handleUndoManualEditRef = useRef<() => boolean>(() => false);
   const handleRedoManualEditRef = useRef<() => boolean>(() => false);
   const handleManualEditSaveRef = useRef<(saveBookAfter?: boolean) => Promise<void>>(async () => { });
@@ -761,6 +762,16 @@ export default function ColoringBooksPage() {
     return index >= 0 ? index : 0;
   }, [images, selectedImageId]);
 
+  const selectedPage = images[selectedIndex] || null;
+  const selectedActiveVersion =
+    selectedPage?.versions.find((version) => version.id === selectedPage.activeVersionId) ||
+    selectedPage?.versions[0] ||
+    null;
+  const selectedActiveVersionUrl = selectedActiveVersion?.url || null;
+  const selectedActiveVersionKey = selectedActiveVersion
+    ? `${selectedPage?.id || "page"}:${selectedActiveVersion.id}:${selectedActiveVersion.url}`
+    : null;
+
   const appendVersionToImages = useCallback(
     (currentImages: BookImage[], index: number, version: ImageVersion) =>
       currentImages.map((item, idx) =>
@@ -1079,13 +1090,14 @@ export default function ColoringBooksPage() {
     const height = canvas.height;
     const imageData = ctx.getImageData(0, 0, width, height);
     const pixels = imageData.data;
+    const sourcePixels = new Uint8ClampedArray(pixels);
     const startOffset = (Math.floor(startY) * width + Math.floor(startX)) * 4;
 
     const target = {
-      r: pixels[startOffset],
-      g: pixels[startOffset + 1],
-      b: pixels[startOffset + 2],
-      a: pixels[startOffset + 3],
+      r: sourcePixels[startOffset],
+      g: sourcePixels[startOffset + 1],
+      b: sourcePixels[startOffset + 2],
+      a: sourcePixels[startOffset + 3],
     };
     const targetBrightness = (target.r + target.g + target.b) / 3;
     const targetIsDarkRegion = targetBrightness < 120;
@@ -1113,7 +1125,8 @@ export default function ColoringBooksPage() {
 
     const isBoundaryPixel = (x: number, y: number) => {
       const index = (y * width + x) * 4;
-      const brightness = (pixels[index] + pixels[index + 1] + pixels[index + 2]) / 3;
+      const brightness =
+        (sourcePixels[index] + sourcePixels[index + 1] + sourcePixels[index + 2]) / 3;
       if (!targetIsDarkRegion && brightness < 70) return true;
       if (closureSensitivity <= 0) return false;
 
@@ -1124,7 +1137,8 @@ export default function ColoringBooksPage() {
             continue;
           }
           const nIndex = (ny * width + nx) * 4;
-          const nBrightness = (pixels[nIndex] + pixels[nIndex + 1] + pixels[nIndex + 2]) / 3;
+          const nBrightness =
+            (sourcePixels[nIndex] + sourcePixels[nIndex + 1] + sourcePixels[nIndex + 2]) / 3;
           if (nBrightness < (targetIsDarkRegion ? 28 : 80)) darkNeighbors += 1;
         }
       }
@@ -1136,10 +1150,10 @@ export default function ColoringBooksPage() {
     };
 
     const withinTolerance = (offset: number) => {
-      const dr = Math.abs(pixels[offset] - target.r);
-      const dg = Math.abs(pixels[offset + 1] - target.g);
-      const db = Math.abs(pixels[offset + 2] - target.b);
-      const da = Math.abs(pixels[offset + 3] - target.a);
+      const dr = Math.abs(sourcePixels[offset] - target.r);
+      const dg = Math.abs(sourcePixels[offset + 1] - target.g);
+      const db = Math.abs(sourcePixels[offset + 2] - target.b);
+      const da = Math.abs(sourcePixels[offset + 3] - target.a);
       return dr + dg + db + da <= effectiveFillTolerance * 4;
     };
 
@@ -1182,7 +1196,7 @@ export default function ColoringBooksPage() {
     }
 
     if (edgeBleed > 0) {
-      const originalPixels = new Uint8ClampedArray(imageData.data);
+      const originalPixels = sourcePixels;
       for (let pass = 0; pass < edgeBleed; pass += 1) {
         const nextFilled = new Uint8Array(filled);
         for (let y = 1; y < height - 1; y += 1) {
@@ -1554,16 +1568,21 @@ export default function ColoringBooksPage() {
     }
   }, [appendVersionToImages, bookId, images, mockModeEnabled, selectedIndex]);
 
-  const handleResetManualCanvas = useCallback(() => {
-    const item = images[selectedIndex];
-    const activeVersion = item?.versions.find((version) => version.id === item.activeVersionId) || item?.versions[0];
-    if (!activeVersion || !editorCanvasRef.current) return;
+  const handleResetManualCanvas = useCallback((imageUrl?: string | null) => {
+    if (!imageUrl || !editorCanvasRef.current) {
+      manualCanvasResetTokenRef.current += 1;
+      return;
+    }
     const canvas = editorCanvasRef.current;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    const resetToken = ++manualCanvasResetTokenRef.current;
     const image = new Image();
     image.crossOrigin = "anonymous";
     image.onload = () => {
+      if (manualCanvasResetTokenRef.current !== resetToken) {
+        return;
+      }
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.fillStyle = "white";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1573,8 +1592,8 @@ export default function ColoringBooksPage() {
       editorRedoStackRef.current = [];
       refreshAvailableColors();
     };
-    image.src = activeVersion.url;
-  }, [images, selectedIndex, renderCanvasWithSelection, refreshAvailableColors]);
+    image.src = imageUrl;
+  }, [renderCanvasWithSelection, refreshAvailableColors]);
 
   useEffect(() => {
     handleUndoManualEditRef.current = handleUndoManualEdit;
@@ -1590,10 +1609,10 @@ export default function ColoringBooksPage() {
   }, [handleApplyManualEdit]);
 
   useEffect(() => {
-    handleResetManualCanvas();
+    handleResetManualCanvas(selectedActiveVersionUrl);
     setSelectionBox(null);
     setDraftSelectionBox(null);
-  }, [handleResetManualCanvas]);
+  }, [handleResetManualCanvas, selectedActiveVersionKey, selectedActiveVersionUrl]);
 
   const openEditModal = () => {
     const item = images[selectedIndex];
@@ -2761,7 +2780,7 @@ export default function ColoringBooksPage() {
                             </div>
                             <button
                               type="button"
-                              onClick={handleResetManualCanvas}
+                              onClick={() => handleResetManualCanvas(selectedActiveVersion?.url)}
                               className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
                             >
                               Reset canvas

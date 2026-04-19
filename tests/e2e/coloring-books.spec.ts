@@ -330,6 +330,45 @@ test("reset canvas restores the active version image", async ({ page }) => {
     .toBe(originalPixel);
 });
 
+test("reset canvas clears stale pixels and shows an error when the source image fails to load", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+
+  await prepareEditableColoringPage(page);
+
+  const samplePoint = { x: 820, y: 820 };
+  await setColorInputValue(page, "#ff0000");
+  await page.getByRole("button", { name: "draw" }).click();
+  await clickCanvasPoint(page, samplePoint.x, samplePoint.y);
+  await expect
+    .poll(() => getCanvasPixel(page, samplePoint.x, samplePoint.y))
+    .toBe("#ff0000");
+
+  await page.evaluate(() => {
+    const NativeImage = window.Image;
+    class FailingImage extends NativeImage {
+      set src(_value: string) {
+        window.setTimeout(() => {
+          if (typeof this.onerror === "function") {
+            this.onerror(new Event("error"));
+          }
+        }, 0);
+      }
+    }
+
+    (window as Window & typeof globalThis & { Image: typeof Image }).Image = FailingImage as typeof Image;
+  });
+
+  await page.getByRole("button", { name: "Reset canvas" }).click();
+  await expect(
+    page.getByText("Failed to load the selected image into the manual editor."),
+  ).toBeVisible();
+  await expect
+    .poll(() => getCanvasPixel(page, samplePoint.x, samplePoint.y))
+    .toBe("#ffffff");
+});
+
 test("saving a manual edit creates a new attempt and reset keeps the saved version", async ({
   page,
 }) => {
@@ -362,4 +401,53 @@ test("saving a manual edit creates a new attempt and reset keeps the saved versi
   await expect
     .poll(() => getCanvasPixel(page, samplePoint.x, samplePoint.y))
     .toBe("#ff0000");
+});
+
+test("Cmd/Ctrl+S during a manual upload persists the new version to the saved book", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+
+  await prepareEditableColoringPage(page);
+
+  const savedStructures: unknown[] = [];
+
+  await page.route("**/api/coloring-books", async (route) => {
+    if (route.request().method() === "POST") {
+      savedStructures.push(route.request().postDataJSON());
+    }
+    await route.continue();
+  });
+
+  await page.route("**/api/coloring-books/upload", async (route) => {
+    await page.waitForTimeout(500);
+    await route.continue();
+  });
+
+  const samplePoint = { x: 820, y: 820 };
+  await setColorInputValue(page, "#ff0000");
+  await page.getByRole("button", { name: "draw" }).click();
+  await clickCanvasPoint(page, samplePoint.x, samplePoint.y);
+  await expect
+    .poll(() => getCanvasPixel(page, samplePoint.x, samplePoint.y))
+    .toBe("#ff0000");
+
+  await page.getByRole("button", { name: "Save manual edit" }).click();
+  await expect(page.getByRole("button", { name: "Saving..." })).toBeVisible();
+
+  await page.keyboard.press(keyboardShortcut("Control+s"));
+
+  await expect(
+    page.getByText("Manual edits saved as a new version for page 1."),
+  ).toBeVisible();
+  await expect(page.getByText("Book saved successfully.")).toBeVisible();
+  await expect(page.getByText("2 attempts stored in Supabase.")).toBeVisible();
+  await expect
+    .poll(() => {
+      const latestSave = savedStructures.at(-1) as
+        | { structure?: Array<{ versions?: unknown[] }> }
+        | undefined;
+      return latestSave?.structure?.[0]?.versions?.length ?? 0;
+    })
+    .toBe(2);
 });

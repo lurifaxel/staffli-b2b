@@ -215,6 +215,9 @@ export default function ColoringBooksPage() {
   const handleManualEditSaveRef = useRef<(saveBookAfter?: boolean) => Promise<void>>(async () => { });
   const saveBookWithStructureRef = useRef<(structureOverride?: BookImage[]) => Promise<void>>(async () => { });
   const handleSaveBookRef = useRef<() => Promise<void>>(async () => { });
+  const imagesRef = useRef<BookImage[]>([]);
+  const manualEditSavePromiseRef = useRef<Promise<void> | null>(null);
+  const shouldSaveBookAfterManualEditRef = useRef(false);
   const [bookId, setBookId] = useState(() => {
     if (typeof window === "undefined") return "";
     const params = new URLSearchParams(window.location.search);
@@ -787,6 +790,10 @@ export default function ColoringBooksPage() {
   );
 
   useEffect(() => {
+    imagesRef.current = images;
+  }, [images]);
+
+  useEffect(() => {
     const syncAltPickerState = (event: KeyboardEvent) => {
       setIsAltColorPickerActive(event.altKey);
     };
@@ -837,7 +844,7 @@ export default function ColoringBooksPage() {
           item?.versions.find((version) => version.id === item.activeVersionId) ||
           item?.versions[0];
 
-        if (activeVersion && editorCanvasRef.current && !isApplyingManualEdit) {
+        if (activeVersion && editorCanvasRef.current) {
           void handleManualEditSaveRef.current(true);
           return;
         }
@@ -1498,81 +1505,118 @@ export default function ColoringBooksPage() {
   }, [refreshAvailableColors]);
 
   const handleApplyManualEdit = useCallback(async (saveBookAfter = false) => {
+    if (manualEditSavePromiseRef.current) {
+      if (saveBookAfter) {
+        shouldSaveBookAfterManualEditRef.current = true;
+      }
+      return manualEditSavePromiseRef.current;
+    }
+
     const canvas = editorCanvasRef.current;
     if (!canvas) return;
-    const item = images[selectedIndex];
+    const pageIndex = selectedIndex;
+    const item = images[pageIndex];
     if (!item) return;
 
+    shouldSaveBookAfterManualEditRef.current = saveBookAfter;
     setIsApplyingManualEdit(true);
     setImageStatus(null);
 
-    try {
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((nextBlob) => {
-          if (nextBlob) {
-            resolve(nextBlob);
-            return;
-          }
-          reject(new Error("Failed to render manual edit."));
-        }, "image/png");
-      });
+    const savePromise = (async () => {
+      try {
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob((nextBlob) => {
+            if (nextBlob) {
+              resolve(nextBlob);
+              return;
+            }
+            reject(new Error("Failed to render manual edit."));
+          }, "image/png");
+        });
 
-      const file = new File([blob], `manual-edit-${selectedIndex + 1}.png`, {
-        type: "image/png",
-      });
-      const prompt = `${item.prompt} [Manual edit]`;
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("bookId", bookId);
-      formData.append("index", selectedIndex.toString());
-      formData.append("prompt", prompt);
+        const file = new File([blob], `manual-edit-${pageIndex + 1}.png`, {
+          type: "image/png",
+        });
+        const prompt = `${item.prompt} [Manual edit]`;
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("bookId", bookId);
+        formData.append("index", pageIndex.toString());
+        formData.append("prompt", prompt);
 
-      const res = await fetch("/api/coloring-books/upload", {
-        method: "POST",
-        body: formData,
-      });
-      const payload = await res.json();
-      if (!res.ok) {
-        throw new Error(payload.error || "Failed to save manual edit.");
+        const res = await fetch("/api/coloring-books/upload", {
+          method: "POST",
+          body: formData,
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          throw new Error(payload.error || "Failed to save manual edit.");
+        }
+
+        let imageUrl = payload.imageUrl;
+        if (mockModeEnabled) {
+          imageUrl = await blobToDataUrl(blob);
+        }
+
+        const nextVersion = {
+          id: globalThis.crypto?.randomUUID?.() || `ver-${Date.now()}`,
+          url: imageUrl,
+          storagePath: payload.storagePath,
+          createdAt: payload.createdAt || new Date().toISOString(),
+          prompt: payload.prompt || prompt,
+          model: "manual-canvas",
+        };
+
+        const nextImages = appendVersionToImages(imagesRef.current, pageIndex, nextVersion);
+        imagesRef.current = nextImages;
+        setImages(nextImages);
+
+        if (shouldSaveBookAfterManualEditRef.current) {
+          await saveBookWithStructureRef.current(nextImages);
+        }
+
+        setImageStatus(`Manual edits saved as a new version for page ${pageIndex + 1}.`);
+        setSelectionBox(null);
+        setDraftSelectionBox(null);
+        editorUndoStackRef.current = [];
+        editorRedoStackRef.current = [];
+      } catch (err) {
+        setImageStatus(err instanceof Error ? err.message : "Failed to save manual edit.");
+      } finally {
+        shouldSaveBookAfterManualEditRef.current = false;
+        manualEditSavePromiseRef.current = null;
+        setTimeout(() => setIsApplyingManualEdit(false), 250);
       }
+    })();
 
-      let imageUrl = payload.imageUrl;
-      if (mockModeEnabled) {
-        imageUrl = await blobToDataUrl(blob);
-      }
-
-      const nextVersion = {
-        id: globalThis.crypto?.randomUUID?.() || `ver-${Date.now()}`,
-        url: imageUrl,
-        storagePath: payload.storagePath,
-        createdAt: payload.createdAt || new Date().toISOString(),
-        prompt: payload.prompt || prompt,
-        model: "manual-canvas",
-      };
-      let nextImages: BookImage[] = [];
-      setImages((prev) => {
-        nextImages = appendVersionToImages(prev, selectedIndex, nextVersion);
-        return nextImages;
-      });
-      if (saveBookAfter) {
-        await saveBookWithStructureRef.current(nextImages);
-      }
-
-      setImageStatus(`Manual edits saved as a new version for page ${selectedIndex + 1}.`);
-      setSelectionBox(null);
-      setDraftSelectionBox(null);
-      editorUndoStackRef.current = [];
-      editorRedoStackRef.current = [];
-    } catch (err) {
-      setImageStatus(err instanceof Error ? err.message : "Failed to save manual edit.");
-    } finally {
-      setTimeout(() => setIsApplyingManualEdit(false), 250);
-    }
+    manualEditSavePromiseRef.current = savePromise;
+    return savePromise;
   }, [appendVersionToImages, bookId, images, mockModeEnabled, selectedIndex]);
+
+  const invalidateManualCanvas = useCallback((statusMessage?: string) => {
+    const canvas = editorCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    renderCanvasWithSelection(null, null);
+    setSelectionBox(null);
+    setDraftSelectionBox(null);
+    editorUndoStackRef.current = [];
+    editorRedoStackRef.current = [];
+    refreshAvailableColors();
+    if (statusMessage) {
+      setImageStatus(statusMessage);
+    }
+  }, [refreshAvailableColors, renderCanvasWithSelection]);
 
   const handleResetManualCanvas = useCallback((imageUrl?: string | null) => {
     if (!imageUrl || !editorCanvasRef.current) {
       manualCanvasResetTokenRef.current += 1;
+      invalidateManualCanvas();
       return;
     }
     const canvas = editorCanvasRef.current;
@@ -1594,8 +1638,14 @@ export default function ColoringBooksPage() {
       editorRedoStackRef.current = [];
       refreshAvailableColors();
     };
+    image.onerror = () => {
+      if (manualCanvasResetTokenRef.current !== resetToken) {
+        return;
+      }
+      invalidateManualCanvas("Failed to load the selected image into the manual editor.");
+    };
     image.src = imageUrl;
-  }, [renderCanvasWithSelection, refreshAvailableColors]);
+  }, [invalidateManualCanvas, refreshAvailableColors, renderCanvasWithSelection]);
 
   useEffect(() => {
     handleUndoManualEditRef.current = handleUndoManualEdit;
@@ -1638,14 +1688,20 @@ export default function ColoringBooksPage() {
     setEditModalOpen(true);
   };
 
-  const handleSaveBook = useCallback(async (options?: { structureOverride?: BookImage[] }) => {
+  const handleSaveBook = useCallback(async (options?: { skipPendingManualEditWait?: boolean; structureOverride?: BookImage[] }) => {
     if (!organization.trim() || savingBook) {
       if (!organization.trim()) {
         setSaveStatus("Organization name is required to save.");
       }
       return;
     }
-    const structure = options?.structureOverride ?? images;
+
+    if (!options?.skipPendingManualEditWait && manualEditSavePromiseRef.current) {
+      setSaveStatus("Waiting for manual edit to finish saving...");
+      await manualEditSavePromiseRef.current;
+    }
+
+    const structure = options?.structureOverride ?? imagesRef.current;
     setSavingBook(true);
     setSaveStatus(null);
     try {
@@ -1674,7 +1730,7 @@ export default function ColoringBooksPage() {
     } finally {
       setSavingBook(false);
     }
-  }, [organization, savingBook, bookId, selectedLeadId, themePrompt, stylePrompt, images, loadExistingBooks]);
+  }, [organization, savingBook, bookId, selectedLeadId, themePrompt, stylePrompt, loadExistingBooks]);
 
   useEffect(() => {
     handleSaveBookRef.current = handleSaveBook;
@@ -1682,7 +1738,11 @@ export default function ColoringBooksPage() {
 
   useEffect(() => {
     saveBookWithStructureRef.current = (structureOverride?: BookImage[]) =>
-      handleSaveBook(structureOverride ? { structureOverride } : undefined);
+      handleSaveBook(
+        structureOverride
+          ? { skipPendingManualEditWait: true, structureOverride }
+          : { skipPendingManualEditWait: true }
+      );
   }, [handleSaveBook]);
 
   const handleNewBook = () => {
@@ -2404,10 +2464,10 @@ export default function ColoringBooksPage() {
                   <button
                     type="button"
                     onClick={() => void handleSaveBook()}
-                    disabled={savingBook}
+                    disabled={savingBook || isApplyingManualEdit}
                     className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700 disabled:opacity-60"
                   >
-                    {savingBook ? "Saving..." : "Save Book"}
+                    {savingBook ? "Saving..." : isApplyingManualEdit ? "Waiting..." : "Save Book"}
                   </button>
                   <button
                     type="button"

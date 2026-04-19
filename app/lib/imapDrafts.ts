@@ -139,7 +139,19 @@ const appendMessageToImap = async (
 
   const connection = await imaps.connect(config);
   try {
-    await connection.append(message, { mailbox });
+    await new Promise<void>((resolve, reject) => {
+      connection.imap.append(
+        message,
+        { mailbox },
+        (err?: Error | null) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          resolve();
+        }
+      );
+    });
   } finally {
     connection.end();
   }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { jsPDF } from "jspdf";
 
 type Lead = {
@@ -48,7 +48,14 @@ type ReferenceImageRef = {
 };
 
 type EditImageRef = VersionRef | ReferenceImageRef;
+type EditorTool = "draw" | "eraser" | "select" | "fill" | "picker";
 
+type SelectionBox = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
 type ColoringBookRecord = {
   id: string;
   lead_id: number | null;
@@ -163,6 +170,7 @@ export default function ColoringBooksPage() {
   const [editSlotTwoRef, setEditSlotTwoRef] = useState<EditImageRef | null>(null);
   const [editPickerPageIndex, setEditPickerPageIndex] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
+  const [isApplyingManualEdit, setIsApplyingManualEdit] = useState(false);
   const [describingImage, setDescribingImage] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingPreviewPdf, setExportingPreviewPdf] = useState(false);
@@ -177,7 +185,39 @@ export default function ColoringBooksPage() {
   const [downloadFilename, setDownloadFilename] = useState<string | null>(null);
   const [supabasePdfUrl, setSupabasePdfUrl] = useState<string | null>(null);
   const [imageProvider, setImageProvider] = useState<ImageProvider>("gemini");
+  const [editorTool, setEditorTool] = useState<EditorTool>("draw");
+  const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
+  const [draftSelectionBox, setDraftSelectionBox] = useState<SelectionBox | null>(null);
+  const [isPointerDownOnEditor, setIsPointerDownOnEditor] = useState(false);
+  const [editorStrokeWidth, setEditorStrokeWidth] = useState(6);
+  const [activeColor, setActiveColor] = useState("#111827");
+  const [fillTolerance, setFillTolerance] = useState(20);
+  const [closureSensitivity, setClosureSensitivity] = useState(4);
+  const [edgeBleed, setEdgeBleed] = useState(1);
+  const [availableColors, setAvailableColors] = useState<string[]>([]);
+  const [isEditorHovered, setIsEditorHovered] = useState(false);
+  const [isAltColorPickerActive, setIsAltColorPickerActive] = useState(false);
+  const [brushSizePreviewPoint, setBrushSizePreviewPoint] = useState<{ x: number; y: number } | null>(null);
+  const editorCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const editorCursorRef = useRef<HTMLDivElement | null>(null);
+  const pointerPositionRef = useRef<{ x: number; y: number } | null>(null);
+  const movingSelectionRef = useRef<ImageData | null>(null);
+  const moveBaseCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const selectionOffsetRef = useRef<{ x: number; y: number } | null>(null);
+  const selectionSourceRef = useRef<SelectionBox | null>(null);
+  const isMovingSelectionRef = useRef(false);
+  const editorUndoStackRef = useRef<ImageData[]>([]);
+  const editorRedoStackRef = useRef<ImageData[]>([]);
+  const colorSamplerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const manualCanvasResetTokenRef = useRef(0);
+  const handleUndoManualEditRef = useRef<() => boolean>(() => false);
+  const handleRedoManualEditRef = useRef<() => boolean>(() => false);
+  const handleManualEditSaveRef = useRef<(saveBookAfter?: boolean) => Promise<void>>(async () => { });
+  const saveBookWithStructureRef = useRef<(structureOverride?: BookImage[]) => Promise<void>>(async () => { });
   const handleSaveBookRef = useRef<() => Promise<void>>(async () => { });
+  const imagesRef = useRef<BookImage[]>([]);
+  const manualEditSavePromiseRef = useRef<Promise<void> | null>(null);
+  const shouldSaveBookAfterManualEditRef = useRef(false);
   const [bookId, setBookId] = useState(() => {
     if (typeof window === "undefined") return "";
     const params = new URLSearchParams(window.location.search);
@@ -404,17 +444,7 @@ export default function ColoringBooksPage() {
   };
 
   const updateImageVersion = (index: number, version: ImageVersion) => {
-    setImages((prev) =>
-      prev.map((item, idx) =>
-        idx === index
-          ? {
-            ...item,
-            versions: [...item.versions, version],
-            activeVersionId: version.id,
-          }
-          : item
-      )
-    );
+    setImages((prev) => appendVersionToImages(prev, index, version));
   };
 
   const generateImageForIndex = async (index: number) => {
@@ -735,6 +765,50 @@ export default function ColoringBooksPage() {
     return index >= 0 ? index : 0;
   }, [images, selectedImageId]);
 
+  const selectedPage = images[selectedIndex] || null;
+  const selectedActiveVersion =
+    selectedPage?.versions.find((version) => version.id === selectedPage.activeVersionId) ||
+    selectedPage?.versions[0] ||
+    null;
+  const selectedActiveVersionUrl = selectedActiveVersion?.url || null;
+  const selectedActiveVersionKey = selectedActiveVersion
+    ? `${selectedPage?.id || "page"}:${selectedActiveVersion.id}:${selectedActiveVersion.url}`
+    : null;
+
+  const appendVersionToImages = useCallback(
+    (currentImages: BookImage[], index: number, version: ImageVersion) =>
+      currentImages.map((item, idx) =>
+        idx === index
+          ? {
+            ...item,
+            versions: [...item.versions, version],
+            activeVersionId: version.id,
+          }
+          : item
+      ),
+    []
+  );
+
+  useEffect(() => {
+    imagesRef.current = images;
+  }, [images]);
+
+  useEffect(() => {
+    const syncAltPickerState = (event: KeyboardEvent) => {
+      setIsAltColorPickerActive(event.altKey);
+    };
+    const handleBlur = () => setIsAltColorPickerActive(false);
+
+    window.addEventListener("keydown", syncAltPickerState);
+    window.addEventListener("keyup", syncAltPickerState);
+    window.addEventListener("blur", handleBlur);
+    return () => {
+      window.removeEventListener("keydown", syncAltPickerState);
+      window.removeEventListener("keyup", syncAltPickerState);
+      window.removeEventListener("blur", handleBlur);
+    };
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Don't navigate if the user is typing in an input or textarea or if modal is open
@@ -747,8 +821,34 @@ export default function ColoringBooksPage() {
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && e.key === "s") {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+        const didUndo = handleUndoManualEditRef.current();
+        if (didUndo) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "z") {
+        const didRedo = handleRedoManualEditRef.current();
+        if (didRedo) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
+        const item = images[selectedIndex];
+        const activeVersion =
+          item?.versions.find((version) => version.id === item.activeVersionId) ||
+          item?.versions[0];
+
+        if (activeVersion && editorCanvasRef.current) {
+          void handleManualEditSaveRef.current(true);
+          return;
+        }
+
         void handleSaveBookRef.current();
         return;
       }
@@ -796,7 +896,7 @@ export default function ColoringBooksPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [images, selectedIndex, editModalOpen, organization, selectedLeadId, themePrompt, stylePrompt, bookId, savingBook]);
+  }, [images, selectedIndex, editModalOpen, isApplyingManualEdit]);
 
   // Scroll current image card into view when navigating
   useEffect(() => {
@@ -807,6 +907,764 @@ export default function ColoringBooksPage() {
       }
     }
   }, [selectedImageId]);
+
+  const rgbToHex = (r: number, g: number, b: number) =>
+    `#${[r, g, b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+
+  const editorCursorDiameter = Math.max(
+    1,
+    ((editorCanvasRef.current?.clientWidth || 0) / 1024) * editorStrokeWidth
+  );
+
+  const positionEditorCursor = useCallback((point: { x: number; y: number } | null) => {
+    const canvas = editorCanvasRef.current;
+    const cursor = editorCursorRef.current;
+    if (!canvas || !cursor || !point) return;
+
+    cursor.style.left = `${(point.x / canvas.width) * 100}%`;
+    cursor.style.top = `${(point.y / canvas.height) * 100}%`;
+  }, []);
+
+  const updateBrushSizePreview = (event: ReactPointerEvent<HTMLInputElement>) => {
+    setBrushSizePreviewPoint({ x: event.clientX, y: event.clientY });
+  };
+
+  const hideBrushSizePreview = () => {
+    setBrushSizePreviewPoint(null);
+  };
+
+  const pushEditorUndoSnapshot = useCallback(() => {
+    const canvas = editorCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+
+    const snapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    editorUndoStackRef.current.push(snapshot);
+    if (editorUndoStackRef.current.length > 20) {
+      editorUndoStackRef.current.shift();
+    }
+    editorRedoStackRef.current = [];
+  }, []);
+
+  const pickColorAtCanvasPoint = useCallback((x: number, y: number) => {
+    const canvas = editorCanvasRef.current;
+    if (!canvas) return null;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+
+    const safeX = Math.max(0, Math.min(canvas.width - 1, Math.floor(x)));
+    const safeY = Math.max(0, Math.min(canvas.height - 1, Math.floor(y)));
+    const { data } = ctx.getImageData(safeX, safeY, 1, 1);
+    return rgbToHex(data[0], data[1], data[2]);
+  }, []);
+
+  const sampleColorFromImageElement = useCallback((image: HTMLImageElement, clientX: number, clientY: number) => {
+    const rect = image.getBoundingClientRect();
+    if (!rect.width || !rect.height || !image.naturalWidth || !image.naturalHeight) {
+      throw new Error("Image is not ready for color sampling.");
+    }
+
+    const offsetX = clientX - rect.left;
+    const offsetY = clientY - rect.top;
+    const imageRatio = image.naturalWidth / image.naturalHeight;
+    const rectRatio = rect.width / rect.height;
+
+    let sourceX = 0;
+    let sourceY = 0;
+
+    if (imageRatio > rectRatio) {
+      const scale = image.naturalHeight / rect.height;
+      const renderedWidth = rect.height * imageRatio;
+      const horizontalCrop = (renderedWidth - rect.width) / 2;
+      sourceX = (offsetX + horizontalCrop) * scale;
+      sourceY = offsetY * scale;
+    } else {
+      const scale = image.naturalWidth / rect.width;
+      const renderedHeight = rect.width / imageRatio;
+      const verticalCrop = (renderedHeight - rect.height) / 2;
+      sourceX = offsetX * scale;
+      sourceY = (offsetY + verticalCrop) * scale;
+    }
+
+    const sampleCanvas =
+      colorSamplerCanvasRef.current || document.createElement("canvas");
+    sampleCanvas.width = 1;
+    sampleCanvas.height = 1;
+    colorSamplerCanvasRef.current = sampleCanvas;
+    const sampleContext = sampleCanvas.getContext("2d", { willReadFrequently: true });
+    if (!sampleContext) {
+      throw new Error("Canvas is not available.");
+    }
+
+    sampleContext.clearRect(0, 0, 1, 1);
+    sampleContext.drawImage(
+      image,
+      Math.max(0, Math.min(image.naturalWidth - 1, Math.floor(sourceX))),
+      Math.max(0, Math.min(image.naturalHeight - 1, Math.floor(sourceY))),
+      1,
+      1,
+      0,
+      0,
+      1,
+      1
+    );
+    const { data } = sampleContext.getImageData(0, 0, 1, 1);
+    return rgbToHex(data[0], data[1], data[2]);
+  }, []);
+
+  const handleSampleColorFromImageClick = useCallback((event: ReactMouseEvent<HTMLImageElement>) => {
+    const isSamplingColor = editorTool === "picker" || event.altKey;
+    if (!isSamplingColor) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    try {
+      const nextColor = sampleColorFromImageElement(
+        event.currentTarget,
+        event.clientX,
+        event.clientY
+      );
+      setActiveColor(nextColor);
+      setImageStatus(`Picked color ${nextColor}.`);
+    } catch (err) {
+      setImageStatus(
+        err instanceof Error ? err.message : "Failed to sample color from image."
+      );
+    }
+  }, [editorTool, sampleColorFromImageElement]);
+
+  const openScreenColorPicker = useCallback(async () => {
+    if (typeof window === "undefined" || !("EyeDropper" in window)) {
+      setImageStatus("Screen color picker is not supported in this browser.");
+      return;
+    }
+
+    const eyeDropper = new (window as Window & { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper();
+
+    try {
+      const result = await eyeDropper.open();
+      setActiveColor(result.sRGBHex);
+      setImageStatus(`Picked color ${result.sRGBHex}.`);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      setImageStatus(err instanceof Error ? err.message : "Failed to pick a color from the screen.");
+    }
+  }, []);
+
+  const handleActiveColorInput = useCallback((nextColor: string) => {
+    setActiveColor(nextColor);
+  }, []);
+
+  const refreshAvailableColors = useCallback(() => {
+    const canvas = editorCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const counts = new Map<string, number>();
+    const step = 4 * 8;
+
+    for (let i = 0; i < data.length; i += step) {
+      const alpha = data[i + 3];
+      if (alpha < 10) continue;
+      const r = Math.round(data[i] / 16) * 16;
+      const g = Math.round(data[i + 1] / 16) * 16;
+      const b = Math.round(data[i + 2] / 16) * 16;
+      const key = rgbToHex(Math.min(255, r), Math.min(255, g), Math.min(255, b));
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+
+    const nextColors = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([color]) => color);
+
+    setAvailableColors(nextColors.length ? nextColors : ["#111827", "#ffffff"]);
+  }, []);
+
+  const floodFillAtPoint = useCallback((startX: number, startY: number) => {
+    const canvas = editorCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+
+    const width = canvas.width;
+    const height = canvas.height;
+    const imageData = ctx.getImageData(0, 0, width, height);
+    const pixels = imageData.data;
+    const sourcePixels = new Uint8ClampedArray(pixels);
+    const startOffset = (Math.floor(startY) * width + Math.floor(startX)) * 4;
+
+    const target = {
+      r: sourcePixels[startOffset],
+      g: sourcePixels[startOffset + 1],
+      b: sourcePixels[startOffset + 2],
+      a: sourcePixels[startOffset + 3],
+    };
+    const targetBrightness = (target.r + target.g + target.b) / 3;
+    const targetIsDarkRegion = targetBrightness < 120;
+    const effectiveFillTolerance = fillTolerance + (targetIsDarkRegion ? 16 : 0);
+
+    const fillRgb = {
+      r: Number.parseInt(activeColor.slice(1, 3), 16),
+      g: Number.parseInt(activeColor.slice(3, 5), 16),
+      b: Number.parseInt(activeColor.slice(5, 7), 16),
+    };
+
+    if (
+      Math.abs(target.r - fillRgb.r) +
+      Math.abs(target.g - fillRgb.g) +
+      Math.abs(target.b - fillRgb.b) < 6
+    ) {
+      return;
+    }
+
+    const visited = new Uint8Array(width * height);
+    const queue = new Uint32Array(width * height * 2);
+    const filled = new Uint8Array(width * height);
+    let head = 0;
+    let tail = 0;
+
+    const isBoundaryPixel = (x: number, y: number) => {
+      const index = (y * width + x) * 4;
+      const brightness =
+        (sourcePixels[index] + sourcePixels[index + 1] + sourcePixels[index + 2]) / 3;
+      if (!targetIsDarkRegion && brightness < 70) return true;
+      if (closureSensitivity <= 0) return false;
+
+      let darkNeighbors = 0;
+      for (let ny = y - 1; ny <= y + 1; ny += 1) {
+        for (let nx = x - 1; nx <= x + 1; nx += 1) {
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height || (nx === x && ny === y)) {
+            continue;
+          }
+          const nIndex = (ny * width + nx) * 4;
+          const nBrightness =
+            (sourcePixels[nIndex] + sourcePixels[nIndex + 1] + sourcePixels[nIndex + 2]) / 3;
+          if (nBrightness < (targetIsDarkRegion ? 28 : 80)) darkNeighbors += 1;
+        }
+      }
+
+      if (targetIsDarkRegion) {
+        return darkNeighbors >= Math.max(6, 10 - closureSensitivity);
+      }
+      return darkNeighbors >= Math.max(1, 9 - closureSensitivity);
+    };
+
+    const withinTolerance = (offset: number) => {
+      const dr = Math.abs(sourcePixels[offset] - target.r);
+      const dg = Math.abs(sourcePixels[offset + 1] - target.g);
+      const db = Math.abs(sourcePixels[offset + 2] - target.b);
+      const da = Math.abs(sourcePixels[offset + 3] - target.a);
+      return dr + dg + db + da <= effectiveFillTolerance * 4;
+    };
+
+    queue[tail++] = Math.floor(startX);
+    queue[tail++] = Math.floor(startY);
+
+    while (head < tail) {
+      const x = queue[head++];
+      const y = queue[head++];
+      if (x >= width || y >= height) continue;
+      const position = y * width + x;
+      if (visited[position]) continue;
+      visited[position] = 1;
+
+      const offset = position * 4;
+      if (!withinTolerance(offset) || isBoundaryPixel(x, y)) continue;
+
+      pixels[offset] = fillRgb.r;
+      pixels[offset + 1] = fillRgb.g;
+      pixels[offset + 2] = fillRgb.b;
+      pixels[offset + 3] = 255;
+      filled[position] = 1;
+
+      if (x > 0) {
+        queue[tail++] = x - 1;
+        queue[tail++] = y;
+      }
+      if (x + 1 < width) {
+        queue[tail++] = x + 1;
+        queue[tail++] = y;
+      }
+      if (y > 0) {
+        queue[tail++] = x;
+        queue[tail++] = y - 1;
+      }
+      if (y + 1 < height) {
+        queue[tail++] = x;
+        queue[tail++] = y + 1;
+      }
+    }
+
+    if (edgeBleed > 0) {
+      const originalPixels = sourcePixels;
+      for (let pass = 0; pass < edgeBleed; pass += 1) {
+        const nextFilled = new Uint8Array(filled);
+        for (let y = 1; y < height - 1; y += 1) {
+          for (let x = 1; x < width - 1; x += 1) {
+            const position = y * width + x;
+            if (filled[position]) continue;
+
+            const offset = position * 4;
+            const brightness =
+              (originalPixels[offset] +
+                originalPixels[offset + 1] +
+                originalPixels[offset + 2]) /
+              3;
+
+            if (brightness < 45) continue;
+
+            const hasFilledNeighbor =
+              filled[position - 1] ||
+              filled[position + 1] ||
+              filled[position - width] ||
+              filled[position + width];
+
+            if (!hasFilledNeighbor) continue;
+
+            pixels[offset] = fillRgb.r;
+            pixels[offset + 1] = fillRgb.g;
+            pixels[offset + 2] = fillRgb.b;
+            pixels[offset + 3] = 255;
+            nextFilled[position] = 1;
+          }
+        }
+        filled.set(nextFilled);
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+    refreshAvailableColors();
+  }, [activeColor, closureSensitivity, edgeBleed, fillTolerance, refreshAvailableColors]);
+
+  const getCanvasPoint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const canvas = editorCanvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * canvas.width;
+    const y = ((event.clientY - rect.top) / rect.height) * canvas.height;
+    return { x, y };
+  };
+
+  const normalizeSelection = (from: { x: number; y: number }, to: { x: number; y: number }): SelectionBox => ({
+    x: Math.min(from.x, to.x),
+    y: Math.min(from.y, to.y),
+    width: Math.abs(to.x - from.x),
+    height: Math.abs(to.y - from.y),
+  });
+
+  const renderCanvasWithSelection = useCallback((box: SelectionBox | null, draft?: SelectionBox | null) => {
+    const canvas = editorCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const activeBox = draft || box;
+    if (!activeBox || activeBox.width < 1 || activeBox.height < 1) return;
+
+    ctx.save();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([10, 6]);
+    ctx.strokeRect(activeBox.x, activeBox.y, activeBox.width, activeBox.height);
+    ctx.restore();
+  }, []);
+
+  const handleEditorPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const canvas = editorCanvasRef.current;
+    const point = getCanvasPoint(event);
+    if (!canvas || !point) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    positionEditorCursor(point);
+    setIsPointerDownOnEditor(true);
+    canvas.setPointerCapture(event.pointerId);
+
+    if (editorTool === "picker" || event.altKey) {
+      const nextColor = pickColorAtCanvasPoint(point.x, point.y);
+      if (nextColor) {
+        setActiveColor(nextColor);
+        setImageStatus(`Picked color ${nextColor}.`);
+      }
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      setIsPointerDownOnEditor(false);
+      return;
+    }
+
+    if (editorTool === "fill") {
+      pushEditorUndoSnapshot();
+      floodFillAtPoint(point.x, point.y);
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      setIsPointerDownOnEditor(false);
+      return;
+    }
+
+    if (editorTool === "draw" || editorTool === "eraser") {
+      pushEditorUndoSnapshot();
+      pointerPositionRef.current = point;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, Math.max(1, editorStrokeWidth / 2), 0, Math.PI * 2);
+      ctx.fillStyle = editorTool === "eraser" ? "#ffffff" : activeColor;
+      ctx.fill();
+      ctx.restore();
+      refreshAvailableColors();
+      return;
+    }
+
+    if (!selectionBox) {
+      pointerPositionRef.current = point;
+      setDraftSelectionBox({ x: point.x, y: point.y, width: 0, height: 0 });
+      return;
+    }
+
+    const insideSelection =
+      point.x >= selectionBox.x &&
+      point.x <= selectionBox.x + selectionBox.width &&
+      point.y >= selectionBox.y &&
+      point.y <= selectionBox.y + selectionBox.height;
+
+    if (insideSelection) {
+      pushEditorUndoSnapshot();
+      isMovingSelectionRef.current = true;
+      selectionSourceRef.current = selectionBox;
+      selectionOffsetRef.current = { x: point.x - selectionBox.x, y: point.y - selectionBox.y };
+      movingSelectionRef.current = ctx.getImageData(
+        selectionBox.x,
+        selectionBox.y,
+        selectionBox.width,
+        selectionBox.height
+      );
+      const base = document.createElement("canvas");
+      base.width = canvas.width;
+      base.height = canvas.height;
+      const baseCtx = base.getContext("2d");
+      if (!baseCtx) return;
+      baseCtx.drawImage(canvas, 0, 0);
+      baseCtx.clearRect(selectionBox.x, selectionBox.y, selectionBox.width, selectionBox.height);
+      moveBaseCanvasRef.current = base;
+      return;
+    }
+
+    setSelectionBox(null);
+    pointerPositionRef.current = point;
+    setDraftSelectionBox({ x: point.x, y: point.y, width: 0, height: 0 });
+  };
+
+  const handleEditorPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const canvas = editorCanvasRef.current;
+    const point = getCanvasPoint(event);
+    if (!canvas || !point) return;
+    positionEditorCursor(point);
+    if (!isPointerDownOnEditor) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    if (editorTool === "draw" || editorTool === "eraser") {
+      const previousPoint = pointerPositionRef.current;
+      if (!previousPoint) {
+        pointerPositionRef.current = point;
+        return;
+      }
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = editorStrokeWidth;
+      if (editorTool === "eraser") {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = "#ffffff";
+      } else {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = activeColor;
+      }
+      ctx.beginPath();
+      ctx.moveTo(previousPoint.x, previousPoint.y);
+      ctx.lineTo(point.x, point.y);
+      ctx.stroke();
+      ctx.restore();
+      pointerPositionRef.current = point;
+      refreshAvailableColors();
+      return;
+    }
+
+    if (isMovingSelectionRef.current && movingSelectionRef.current && moveBaseCanvasRef.current && selectionOffsetRef.current) {
+      const nextX = Math.max(0, Math.min(canvas.width - movingSelectionRef.current.width, point.x - selectionOffsetRef.current.x));
+      const nextY = Math.max(0, Math.min(canvas.height - movingSelectionRef.current.height, point.y - selectionOffsetRef.current.y));
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(moveBaseCanvasRef.current, 0, 0);
+      ctx.putImageData(movingSelectionRef.current, nextX, nextY);
+      setDraftSelectionBox({ x: nextX, y: nextY, width: movingSelectionRef.current.width, height: movingSelectionRef.current.height });
+      return;
+    }
+
+    const start = pointerPositionRef.current;
+    if (!start) return;
+    setDraftSelectionBox(normalizeSelection(start, point));
+  };
+
+  const handleEditorPointerEnter = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const point = getCanvasPoint(event);
+    setIsEditorHovered(true);
+    if (point) {
+      positionEditorCursor(point);
+    }
+  };
+
+  const handleEditorPointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!isPointerDownOnEditor) return;
+    const canvas = editorCanvasRef.current;
+    if (!canvas) return;
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+    setIsPointerDownOnEditor(false);
+
+    if (editorTool === "select") {
+      if (isMovingSelectionRef.current) {
+        const movedBox = draftSelectionBox;
+        setSelectionBox(movedBox && movedBox.width > 1 && movedBox.height > 1 ? movedBox : selectionSourceRef.current);
+        refreshAvailableColors();
+      } else {
+        setSelectionBox(draftSelectionBox && draftSelectionBox.width > 4 && draftSelectionBox.height > 4 ? draftSelectionBox : null);
+      }
+    }
+
+    setDraftSelectionBox(null);
+    pointerPositionRef.current = null;
+    isMovingSelectionRef.current = false;
+    movingSelectionRef.current = null;
+    moveBaseCanvasRef.current = null;
+    selectionSourceRef.current = null;
+    selectionOffsetRef.current = null;
+  };
+
+  const handleEditorPointerLeave = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    setIsEditorHovered(false);
+    handleEditorPointerUp(event);
+  };
+
+  const handleUndoManualEdit = useCallback(() => {
+    const canvas = editorCanvasRef.current;
+    if (!canvas || !editorUndoStackRef.current.length) {
+      return false;
+    }
+
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const snapshot = editorUndoStackRef.current.pop();
+    if (!ctx || !snapshot) {
+      return false;
+    }
+
+    const currentSnapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    editorRedoStackRef.current.push(currentSnapshot);
+    if (editorRedoStackRef.current.length > 20) {
+      editorRedoStackRef.current.shift();
+    }
+    ctx.putImageData(snapshot, 0, 0);
+    setSelectionBox(null);
+    setDraftSelectionBox(null);
+    refreshAvailableColors();
+    setImageStatus("Undid last manual edit.");
+    return true;
+  }, [refreshAvailableColors]);
+
+  const handleRedoManualEdit = useCallback(() => {
+    const canvas = editorCanvasRef.current;
+    if (!canvas || !editorRedoStackRef.current.length) {
+      return false;
+    }
+
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const snapshot = editorRedoStackRef.current.pop();
+    if (!ctx || !snapshot) {
+      return false;
+    }
+
+    const currentSnapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    editorUndoStackRef.current.push(currentSnapshot);
+    if (editorUndoStackRef.current.length > 20) {
+      editorUndoStackRef.current.shift();
+    }
+    ctx.putImageData(snapshot, 0, 0);
+    setSelectionBox(null);
+    setDraftSelectionBox(null);
+    refreshAvailableColors();
+    setImageStatus("Redid manual edit.");
+    return true;
+  }, [refreshAvailableColors]);
+
+  const handleApplyManualEdit = useCallback(async (saveBookAfter = false) => {
+    if (manualEditSavePromiseRef.current) {
+      if (saveBookAfter) {
+        shouldSaveBookAfterManualEditRef.current = true;
+      }
+      return manualEditSavePromiseRef.current;
+    }
+
+    const canvas = editorCanvasRef.current;
+    if (!canvas) return;
+    const pageIndex = selectedIndex;
+    const item = images[pageIndex];
+    if (!item) return;
+
+    shouldSaveBookAfterManualEditRef.current = saveBookAfter;
+    setIsApplyingManualEdit(true);
+    setImageStatus(null);
+
+    const savePromise = (async () => {
+      try {
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob((nextBlob) => {
+            if (nextBlob) {
+              resolve(nextBlob);
+              return;
+            }
+            reject(new Error("Failed to render manual edit."));
+          }, "image/png");
+        });
+
+        const file = new File([blob], `manual-edit-${pageIndex + 1}.png`, {
+          type: "image/png",
+        });
+        const prompt = `${item.prompt} [Manual edit]`;
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("bookId", bookId);
+        formData.append("index", pageIndex.toString());
+        formData.append("prompt", prompt);
+
+        const res = await fetch("/api/coloring-books/upload", {
+          method: "POST",
+          body: formData,
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          throw new Error(payload.error || "Failed to save manual edit.");
+        }
+
+        let imageUrl = payload.imageUrl;
+        if (mockModeEnabled) {
+          imageUrl = await blobToDataUrl(blob);
+        }
+
+        const nextVersion = {
+          id: globalThis.crypto?.randomUUID?.() || `ver-${Date.now()}`,
+          url: imageUrl,
+          storagePath: payload.storagePath,
+          createdAt: payload.createdAt || new Date().toISOString(),
+          prompt: payload.prompt || prompt,
+          model: "manual-canvas",
+        };
+
+        const nextImages = appendVersionToImages(imagesRef.current, pageIndex, nextVersion);
+        imagesRef.current = nextImages;
+        setImages(nextImages);
+
+        if (shouldSaveBookAfterManualEditRef.current) {
+          await saveBookWithStructureRef.current(nextImages);
+        }
+
+        setImageStatus(`Manual edits saved as a new version for page ${pageIndex + 1}.`);
+        setSelectionBox(null);
+        setDraftSelectionBox(null);
+        editorUndoStackRef.current = [];
+        editorRedoStackRef.current = [];
+      } catch (err) {
+        setImageStatus(err instanceof Error ? err.message : "Failed to save manual edit.");
+      } finally {
+        shouldSaveBookAfterManualEditRef.current = false;
+        manualEditSavePromiseRef.current = null;
+        setTimeout(() => setIsApplyingManualEdit(false), 250);
+      }
+    })();
+
+    manualEditSavePromiseRef.current = savePromise;
+    return savePromise;
+  }, [appendVersionToImages, bookId, images, mockModeEnabled, selectedIndex]);
+
+  const invalidateManualCanvas = useCallback((statusMessage?: string) => {
+    const canvas = editorCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    renderCanvasWithSelection(null, null);
+    setSelectionBox(null);
+    setDraftSelectionBox(null);
+    editorUndoStackRef.current = [];
+    editorRedoStackRef.current = [];
+    refreshAvailableColors();
+    if (statusMessage) {
+      setImageStatus(statusMessage);
+    }
+  }, [refreshAvailableColors, renderCanvasWithSelection]);
+
+  const handleResetManualCanvas = useCallback((imageUrl?: string | null) => {
+    if (!imageUrl || !editorCanvasRef.current) {
+      manualCanvasResetTokenRef.current += 1;
+      invalidateManualCanvas();
+      return;
+    }
+    const canvas = editorCanvasRef.current;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const resetToken = ++manualCanvasResetTokenRef.current;
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = () => {
+      if (manualCanvasResetTokenRef.current !== resetToken) {
+        return;
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      renderCanvasWithSelection(null, null);
+      editorUndoStackRef.current = [];
+      editorRedoStackRef.current = [];
+      refreshAvailableColors();
+    };
+    image.onerror = () => {
+      if (manualCanvasResetTokenRef.current !== resetToken) {
+        return;
+      }
+      invalidateManualCanvas("Failed to load the selected image into the manual editor.");
+    };
+    image.src = imageUrl;
+  }, [invalidateManualCanvas, refreshAvailableColors, renderCanvasWithSelection]);
+
+  useEffect(() => {
+    handleUndoManualEditRef.current = handleUndoManualEdit;
+  }, [handleUndoManualEdit]);
+
+  useEffect(() => {
+    handleRedoManualEditRef.current = handleRedoManualEdit;
+  }, [handleRedoManualEdit]);
+
+  useEffect(() => {
+    handleManualEditSaveRef.current = (saveBookAfter = false) =>
+      handleApplyManualEdit(saveBookAfter);
+  }, [handleApplyManualEdit]);
+
+  useEffect(() => {
+    handleResetManualCanvas(selectedActiveVersionUrl);
+    setSelectionBox(null);
+    setDraftSelectionBox(null);
+  }, [handleResetManualCanvas, selectedActiveVersionKey, selectedActiveVersionUrl]);
 
   const openEditModal = () => {
     const item = images[selectedIndex];
@@ -830,13 +1688,20 @@ export default function ColoringBooksPage() {
     setEditModalOpen(true);
   };
 
-  const handleSaveBook = useCallback(async () => {
+  const handleSaveBook = useCallback(async (options?: { skipPendingManualEditWait?: boolean; structureOverride?: BookImage[] }) => {
     if (!organization.trim() || savingBook) {
       if (!organization.trim()) {
         setSaveStatus("Organization name is required to save.");
       }
       return;
     }
+
+    if (!options?.skipPendingManualEditWait && manualEditSavePromiseRef.current) {
+      setSaveStatus("Waiting for manual edit to finish saving...");
+      await manualEditSavePromiseRef.current;
+    }
+
+    const structure = options?.structureOverride ?? imagesRef.current;
     setSavingBook(true);
     setSaveStatus(null);
     try {
@@ -849,7 +1714,7 @@ export default function ColoringBooksPage() {
           leadId: selectedLeadId,
           themePrompt,
           stylePrompt,
-          structure: images,
+          structure,
         }),
 
       });
@@ -865,10 +1730,19 @@ export default function ColoringBooksPage() {
     } finally {
       setSavingBook(false);
     }
-  }, [organization, savingBook, bookId, selectedLeadId, themePrompt, stylePrompt, images, loadExistingBooks]);
+  }, [organization, savingBook, bookId, selectedLeadId, themePrompt, stylePrompt, loadExistingBooks]);
 
   useEffect(() => {
     handleSaveBookRef.current = handleSaveBook;
+  }, [handleSaveBook]);
+
+  useEffect(() => {
+    saveBookWithStructureRef.current = (structureOverride?: BookImage[]) =>
+      handleSaveBook(
+        structureOverride
+          ? { skipPendingManualEditWait: true, structureOverride }
+          : { skipPendingManualEditWait: true }
+      );
   }, [handleSaveBook]);
 
   const handleNewBook = () => {
@@ -1506,8 +2380,22 @@ export default function ColoringBooksPage() {
                 {references.map((reference) => (
                   <article key={reference.id} className="rounded border border-slate-200 bg-white p-2">
                     <div className="aspect-square overflow-hidden rounded border border-slate-200 bg-slate-50">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={reference.resolved_url || ""} alt={reference.filename || "Reference image"} className="h-full w-full object-cover" />
+                      {reference.resolved_url ? (
+                        <>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={reference.resolved_url}
+                            alt={reference.filename || "Reference image"}
+                            crossOrigin="anonymous"
+                            onClick={handleSampleColorFromImageClick}
+                            className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
+                          />
+                        </>
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-400">
+                          Missing preview
+                        </div>
+                      )}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
                       <button type="button" onClick={() => handleUseReferenceForPage(reference)} className="rounded bg-slate-100 px-2 py-1 text-[10px]">Use in page</button>
@@ -1576,10 +2464,10 @@ export default function ColoringBooksPage() {
                   <button
                     type="button"
                     onClick={() => void handleSaveBook()}
-                    disabled={savingBook}
+                    disabled={savingBook || isApplyingManualEdit}
                     className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-4 py-2 text-xs text-slate-700 disabled:opacity-60"
                   >
-                    {savingBook ? "Saving..." : "Save Book"}
+                    {savingBook ? "Saving..." : isApplyingManualEdit ? "Waiting..." : "Save Book"}
                   </button>
                   <button
                     type="button"
@@ -1692,7 +2580,9 @@ export default function ColoringBooksPage() {
                                 <img
                                   src={activeVersion.url}
                                   alt={`Preview ${index + 1}`}
-                                  className="h-full w-full object-cover"
+                                  crossOrigin="anonymous"
+                                  onClick={handleSampleColorFromImageClick}
+                                  className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
                                 />
                                 {(currentlyGeneratingIndex === index || regeneratingIndex === index) && (
                                   <div className="absolute inset-0 flex items-center justify-center bg-white/50 backdrop-blur-[1px] animate-in fade-in duration-200">
@@ -1761,8 +2651,22 @@ export default function ColoringBooksPage() {
                             {references.slice(0, 6).map((reference) => (
                               <div key={reference.id} className="flex flex-col items-center gap-1">
                                 <button type="button" onClick={() => handleUseReferenceForPage(reference)} className="h-10 w-10 overflow-hidden rounded border border-slate-200">
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img src={reference.resolved_url || ""} alt="Reference" className="h-full w-full object-cover" />
+                                  {reference.resolved_url ? (
+                                    <>
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        src={reference.resolved_url}
+                                        alt="Reference"
+                                        crossOrigin="anonymous"
+                                        onClick={handleSampleColorFromImageClick}
+                                        className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
+                                      />
+                                    </>
+                                  ) : (
+                                    <span className="flex h-full w-full items-center justify-center text-[8px] text-slate-400">
+                                      N/A
+                                    </span>
+                                  )}
                                 </button>
                                 <button
                                   type="button"
@@ -1779,12 +2683,62 @@ export default function ColoringBooksPage() {
                         <div className="mt-3 aspect-square w-full overflow-hidden rounded border border-slate-200 bg-white relative">
                           {activeVersion ? (
                             <div className="relative h-full w-full">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={activeVersion.url}
-                                alt={`Coloring page ${selectedIndex + 1}`}
-                                className="h-full w-full object-cover"
+                              <canvas
+                                ref={editorCanvasRef}
+                                width={1024}
+                                height={1024}
+                                onPointerEnter={handleEditorPointerEnter}
+                                onPointerDown={handleEditorPointerDown}
+                                onPointerMove={handleEditorPointerMove}
+                                onPointerUp={handleEditorPointerUp}
+                                onPointerLeave={handleEditorPointerLeave}
+                                className={`h-full w-full object-cover touch-none ${editorTool === "select" || editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : "cursor-none"}`}
+                                aria-label={`Manual editor for coloring page ${selectedIndex + 1}`}
                               />
+                              {isEditorHovered && !isAltColorPickerActive && (editorTool === "draw" || editorTool === "eraser" || editorTool === "fill") ? (
+                                <div
+                                  ref={editorCursorRef}
+                                  className="pointer-events-none absolute left-0 top-0 z-20 -translate-x-1/2 -translate-y-1/2"
+                                >
+                                  {editorTool === "fill" ? (
+                                    <div className="relative h-7 w-7">
+                                      <div className="absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-400/50 bg-white/20" />
+                                      <div className="absolute left-1/2 top-1/2 h-px w-7 -translate-x-1/2 -translate-y-1/2 bg-slate-800/65" />
+                                      <div className="absolute left-1/2 top-1/2 h-7 w-px -translate-x-1/2 -translate-y-1/2 bg-slate-800/65" />
+                                      <div className="absolute left-[58%] top-[38%] -translate-x-1/2 -translate-y-1/2 p-[2px]">
+                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-slate-700">
+                                          <path d="M7 11l6-6 4 4-6 6" />
+                                          <path d="M6 12l6 6" />
+                                          <path d="M5 19h12" />
+                                        </svg>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div
+                                      className={`rounded-full border ${editorTool === "eraser" ? "border-rose-500 bg-white/35" : "border-slate-700 bg-slate-900/10"}`}
+                                      style={{
+                                        width: `${Math.max(1, ((editorCanvasRef.current?.clientWidth || 0) / 1024) * editorStrokeWidth)}px`,
+                                        height: `${Math.max(1, ((editorCanvasRef.current?.clientWidth || 0) / 1024) * editorStrokeWidth)}px`,
+                                      }}
+                                    />
+                                  )}
+                                </div>
+                              ) : null}
+                              {(draftSelectionBox || selectionBox) ? (() => {
+                                const box = draftSelectionBox || selectionBox;
+                                if (!box) return null;
+                                return (
+                                  <div
+                                    className="pointer-events-none absolute border-2 border-dashed border-slate-800"
+                                    style={{
+                                      left: `${(box.x / 1024) * 100}%`,
+                                      top: `${(box.y / 1024) * 100}%`,
+                                      width: `${(box.width / 1024) * 100}%`,
+                                      height: `${(box.height / 1024) * 100}%`,
+                                    }}
+                                  />
+                                );
+                              })() : null}
                               {(regeneratingIndex === selectedIndex || currentlyGeneratingIndex === selectedIndex) && (
                                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/60 backdrop-blur-[2px] animate-in fade-in duration-300">
                                   <span className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-slate-600" />
@@ -1817,6 +2771,122 @@ export default function ColoringBooksPage() {
                             className="min-h-[80px] rounded border border-slate-300 bg-white px-2 py-1 text-xs"
                           />
                         </label>
+                        <div className="mt-3 rounded border border-slate-200 bg-white p-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-slate-600">Manual tools:</span>
+                            {(["draw", "fill", "picker", "select", "eraser"] as EditorTool[]).map((tool) => (
+                              <button
+                                key={tool}
+                                type="button"
+                                onClick={() => setEditorTool(tool)}
+                                className={`rounded border px-2 py-1 text-xs capitalize ${editorTool === tool ? "border-slate-500 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700"}`}
+                              >
+                                {tool}
+                              </button>
+                            ))}
+                            <label className="flex items-center gap-2 text-slate-600">
+                              Size
+                              <input
+                                type="range"
+                                min={1}
+                                max={60}
+                                value={editorStrokeWidth}
+                                onChange={(event) => setEditorStrokeWidth(Number(event.target.value))}
+                                onPointerDown={updateBrushSizePreview}
+                                onPointerMove={brushSizePreviewPoint ? updateBrushSizePreview : undefined}
+                                onPointerUp={hideBrushSizePreview}
+                                onPointerCancel={hideBrushSizePreview}
+                                onBlur={hideBrushSizePreview}
+                              />
+                              <span className="text-[11px] text-slate-500">{editorStrokeWidth}px</span>
+                            </label>
+                            <label className="flex items-center gap-2 text-slate-600">
+                              Fill tolerance
+                              <input
+                                type="range"
+                                min={0}
+                                max={120}
+                                value={fillTolerance}
+                                onChange={(event) => setFillTolerance(Number(event.target.value))}
+                              />
+                            </label>
+                            <label className="flex items-center gap-2 text-slate-600">
+                              Closure sensitivity
+                              <input
+                                type="range"
+                                min={0}
+                                max={8}
+                                value={closureSensitivity}
+                                onChange={(event) => setClosureSensitivity(Number(event.target.value))}
+                              />
+                            </label>
+                            <label className="flex items-center gap-2 text-slate-600">
+                              Edge bleed
+                              <input
+                                type="range"
+                                min={0}
+                                max={4}
+                                value={edgeBleed}
+                                onChange={(event) => setEdgeBleed(Number(event.target.value))}
+                              />
+                              <span className="text-[11px] text-slate-500">{edgeBleed}px</span>
+                            </label>
+                            <div className="flex items-center gap-2 rounded border border-slate-200 px-2 py-1 text-slate-600">
+                              Active color
+                              <button
+                                type="button"
+                                className="h-5 w-5 rounded border border-slate-300"
+                                style={{ backgroundColor: activeColor }}
+                                title={activeColor}
+                              />
+                              <input
+                                type="color"
+                                value={activeColor}
+                                onInput={(event) => handleActiveColorInput(event.currentTarget.value)}
+                                onChange={(event) => handleActiveColorInput(event.target.value)}
+                                className="h-5 w-8 cursor-pointer rounded border border-slate-300"
+                                aria-label="Pick active color"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void openScreenColorPicker()}
+                                className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700"
+                              >
+                                Pick from screen
+                              </button>
+                              <span className="font-mono text-[11px] text-slate-500">{activeColor}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleResetManualCanvas(selectedActiveVersion?.url)}
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+                            >
+                              Reset canvas
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleApplyManualEdit()}
+                              disabled={!activeVersion || isApplyingManualEdit}
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50"
+                            >
+                              {isApplyingManualEdit ? "Saving..." : "Save manual edit"}
+                            </button>
+                          </div>
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <span className="text-slate-600">Colors in image:</span>
+                            {availableColors.map((color) => (
+                              <button
+                                key={color}
+                                type="button"
+                                onClick={() => setActiveColor(color)}
+                                className={`h-6 w-6 rounded border ${activeColor === color ? "border-slate-900 ring-2 ring-slate-400" : "border-slate-300"}`}
+                                style={{ backgroundColor: color }}
+                                title={color}
+                              />
+                            ))}
+                          </div>
+                        </div>
+
                         <div className="mt-3 flex flex-wrap items-center gap-2">
                           <button
                             type="button"
@@ -1950,7 +3020,9 @@ export default function ColoringBooksPage() {
                                       <img
                                         src={version.url}
                                         alt={`Attempt ${versionIndex + 1}`}
-                                        className="h-full w-full object-cover"
+                                        crossOrigin="anonymous"
+                                        onClick={handleSampleColorFromImageClick}
+                                        className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
                                       />
                                     </div>
                                     <label className="flex items-center gap-1 text-[10px] text-slate-500">
@@ -2002,6 +3074,24 @@ export default function ColoringBooksPage() {
         </main>
       </div>
 
+      {brushSizePreviewPoint ? (
+        <div
+          className="pointer-events-none fixed z-[80] -translate-x-1/2 -translate-y-1/2"
+          style={{
+            left: `${brushSizePreviewPoint.x}px`,
+            top: `${brushSizePreviewPoint.y}px`,
+          }}
+        >
+          <div
+            className={`rounded-full ${editorTool === "eraser" ? "border border-rose-500 bg-white/35" : "border border-slate-700 bg-slate-900/10"}`}
+            style={{
+              width: `${editorCursorDiameter}px`,
+              height: `${editorCursorDiameter}px`,
+            }}
+          />
+        </div>
+      ) : null}
+
       {
         editModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
@@ -2021,8 +3111,22 @@ export default function ColoringBooksPage() {
                       className="h-8 w-8 overflow-hidden rounded border border-slate-200"
                       title="Use as Image 2"
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={reference.resolved_url || ""} alt="Reference" className="h-full w-full object-cover" />
+                      {reference.resolved_url ? (
+                        <>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={reference.resolved_url}
+                            alt="Reference"
+                            crossOrigin="anonymous"
+                            onClick={handleSampleColorFromImageClick}
+                            className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
+                          />
+                        </>
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center text-[8px] text-slate-400">
+                          N/A
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -2128,7 +3232,9 @@ export default function ColoringBooksPage() {
                                 <img
                                   src={version.url}
                                   alt={`Page ${activePickerPageIndex + 1} attempt ${index + 1}`}
-                                  className="h-full w-full object-cover"
+                                  crossOrigin="anonymous"
+                                  onClick={handleSampleColorFromImageClick}
+                                  className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
                                 />
                                 <div className="absolute inset-x-0 bottom-0 bg-black/55 p-1 text-[9px] font-medium text-white backdrop-blur-sm">
                                   <div>P{activePickerPageIndex + 1} V{index + 1}</div>

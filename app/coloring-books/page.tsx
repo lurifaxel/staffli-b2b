@@ -2320,14 +2320,22 @@ export default function ColoringBooksPage() {
                 {references.map((reference) => (
                   <article key={reference.id} className="rounded border border-slate-200 bg-white p-2">
                     <div className="aspect-square overflow-hidden rounded border border-slate-200 bg-slate-50">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={reference.resolved_url || ""}
-                        alt={reference.filename || "Reference image"}
-                        crossOrigin="anonymous"
-                        onClick={handleSampleColorFromImageClick}
-                        className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
-                      />
+                      {reference.resolved_url ? (
+                        <>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={reference.resolved_url}
+                            alt={reference.filename || "Reference image"}
+                            crossOrigin="anonymous"
+                            onClick={handleSampleColorFromImageClick}
+                            className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
+                          />
+                        </>
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-400">
+                          Missing preview
+                        </div>
+                      )}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
                       <button type="button" onClick={() => handleUseReferenceForPage(reference)} className="rounded bg-slate-100 px-2 py-1 text-[10px]">Use in page</button>
@@ -2583,14 +2591,22 @@ export default function ColoringBooksPage() {
                             {references.slice(0, 6).map((reference) => (
                               <div key={reference.id} className="flex flex-col items-center gap-1">
                                 <button type="button" onClick={() => handleUseReferenceForPage(reference)} className="h-10 w-10 overflow-hidden rounded border border-slate-200">
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={reference.resolved_url || ""}
-                                    alt="Reference"
-                                    crossOrigin="anonymous"
-                                    onClick={handleSampleColorFromImageClick}
-                                    className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
-                                  />
+                                  {reference.resolved_url ? (
+                                    <>
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        src={reference.resolved_url}
+                                        alt="Reference"
+                                        crossOrigin="anonymous"
+                                        onClick={handleSampleColorFromImageClick}
+                                        className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
+                                      />
+                                    </>
+                                  ) : (
+                                    <span className="flex h-full w-full items-center justify-center text-[8px] text-slate-400">
+                                      N/A
+                                    </span>
+                                  )}
                                 </button>
                                 <button
                                   type="button"
@@ -3035,14 +3051,22 @@ export default function ColoringBooksPage() {
                       className="h-8 w-8 overflow-hidden rounded border border-slate-200"
                       title="Use as Image 2"
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={reference.resolved_url || ""}
-                        alt="Reference"
-                        crossOrigin="anonymous"
-                        onClick={handleSampleColorFromImageClick}
-                        className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
-                      />
+                      {reference.resolved_url ? (
+                        <>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={reference.resolved_url}
+                            alt="Reference"
+                            crossOrigin="anonymous"
+                            onClick={handleSampleColorFromImageClick}
+                            className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
+                          />
+                        </>
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center text-[8px] text-slate-400">
+                          N/A
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>

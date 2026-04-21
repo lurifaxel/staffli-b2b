@@ -35,6 +35,7 @@ A custom internal tool built to automate B2B sales workflows for Staffli. Staffl
 * **Version Management:** Regenerate specific pages to create multiple attempts and delete unwanted versions directly from the UI.
 * **AI Image Gen:** Uses Google **Imagen 4** models for specialized coloring book art.
 * **Drag-and-drop ordering:** Reorder pages before export.
+* **Page framing:** Coloring-book page images are rendered with a black border in the editor, previews, exported PDFs, and preview PDFs.
 * **PDF export:** Consolidate selected versions into a square PDF and store it in Supabase for download.
 * **Stored reference board:** Save the book first, then add uploaded or URL-based references. They are ingested into Supabase Storage and can be reused as `Image 1` or `Image 2` during edits.
 * **💡 Multimodal Image Editing:** When editing with a reference image, use these patterns:

@@ -330,6 +330,27 @@ test("reset canvas restores the active version image", async ({ page }) => {
     .toBe(originalPixel);
 });
 
+test("manual editor keeps a black page border around coloring book images", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+
+  await prepareEditableColoringPage(page);
+
+  await expect
+    .poll(() => getCanvasPixel(page, 20, 20))
+    .toBe("#000000");
+
+  await setColorInputValue(page, "#ff0000");
+  await page.getByRole("button", { name: "draw" }).click();
+  await clickCanvasPoint(page, 820, 820);
+  await page.getByRole("button", { name: "Reset canvas" }).click();
+
+  await expect
+    .poll(() => getCanvasPixel(page, 20, 20))
+    .toBe("#000000");
+});
+
 test("reset canvas clears stale pixels and shows an error when the source image fails to load", async ({
   page,
 }) => {

@@ -81,6 +81,9 @@ type BookReference = {
 };
 
 const PROMPT_COUNT = 24;
+const COLORING_BOOK_BORDER_COLOR = "#000000";
+const COLORING_BOOK_BORDER_INSET_RATIO = 0.016;
+const COLORING_BOOK_BORDER_WIDTH_RATIO = 0.006;
 
 async function arrayBufferToBase64(buffer: ArrayBuffer): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -104,6 +107,46 @@ const blobToDataUrl = (blob: Blob) =>
     reader.readAsDataURL(blob);
   });
 
+const drawColoringBookBorder = (
+  context: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+) => {
+  const inset = Math.max(
+    6,
+    Math.round(Math.min(width, height) * COLORING_BOOK_BORDER_INSET_RATIO),
+  );
+  const lineWidth = Math.max(
+    3,
+    Math.round(Math.min(width, height) * COLORING_BOOK_BORDER_WIDTH_RATIO),
+  );
+  const strokeWidth = Math.max(1, width - inset * 2 - lineWidth);
+  const strokeHeight = Math.max(1, height - inset * 2 - lineWidth);
+
+  context.save();
+  context.strokeStyle = COLORING_BOOK_BORDER_COLOR;
+  context.lineWidth = lineWidth;
+  context.strokeRect(
+    inset + lineWidth / 2,
+    inset + lineWidth / 2,
+    strokeWidth,
+    strokeHeight,
+  );
+  context.restore();
+};
+
+const drawColoringBookImage = (
+  context: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+) => {
+  context.fillStyle = "white";
+  context.fillRect(0, 0, width, height);
+  context.drawImage(source, 0, 0, width, height);
+  drawColoringBookBorder(context, width, height);
+};
+
 const svgToPngDataUrl = (svgText: string, size = 1024) =>
   new Promise<string>((resolve, reject) => {
     const image = new Image();
@@ -116,9 +159,7 @@ const svgToPngDataUrl = (svgText: string, size = 1024) =>
         reject(new Error("Canvas is not available."));
         return;
       }
-      context.fillStyle = "white";
-      context.fillRect(0, 0, size, size);
-      context.drawImage(image, 0, 0, size, size);
+      drawColoringBookImage(context, image, size, size);
       resolve(canvas.toDataURL("image/png"));
     };
     image.onerror = () => reject(new Error("Failed to render SVG."));
@@ -135,9 +176,7 @@ const compressImage = (blob: Blob, size: number, quality = 0.75) =>
       canvas.height = size;
       const ctx = canvas.getContext("2d");
       if (!ctx) return reject(new Error("Canvas not supported"));
-      ctx.fillStyle = "white";
-      ctx.fillRect(0, 0, size, size);
-      ctx.drawImage(img, 0, 0, size, size);
+      drawColoringBookImage(ctx, img, size, size);
       resolve(canvas.toDataURL("image/jpeg", quality));
     };
     img.onerror = () => reject(new Error("Failed to load image for compression"));
@@ -1524,6 +1563,12 @@ export default function ColoringBooksPage() {
 
     const savePromise = (async () => {
       try {
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          throw new Error("Canvas context unavailable.");
+        }
+        drawColoringBookBorder(ctx, canvas.width, canvas.height);
+
         const blob = await new Promise<Blob>((resolve, reject) => {
           canvas.toBlob((nextBlob) => {
             if (nextBlob) {
@@ -1602,6 +1647,7 @@ export default function ColoringBooksPage() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawColoringBookBorder(ctx, canvas.width, canvas.height);
     renderCanvasWithSelection(null, null);
     setSelectionBox(null);
     setDraftSelectionBox(null);
@@ -1630,9 +1676,7 @@ export default function ColoringBooksPage() {
         return;
       }
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "white";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      drawColoringBookImage(ctx, image, canvas.width, canvas.height);
       renderCanvasWithSelection(null, null);
       editorUndoStackRef.current = [];
       editorRedoStackRef.current = [];
@@ -2582,7 +2626,7 @@ export default function ColoringBooksPage() {
                                   alt={`Preview ${index + 1}`}
                                   crossOrigin="anonymous"
                                   onClick={handleSampleColorFromImageClick}
-                                  className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
+                                  className={`box-border h-full w-full border border-black object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
                                 />
                                 {(currentlyGeneratingIndex === index || regeneratingIndex === index) && (
                                   <div className="absolute inset-0 flex items-center justify-center bg-white/50 backdrop-blur-[1px] animate-in fade-in duration-200">
@@ -3022,7 +3066,7 @@ export default function ColoringBooksPage() {
                                         alt={`Attempt ${versionIndex + 1}`}
                                         crossOrigin="anonymous"
                                         onClick={handleSampleColorFromImageClick}
-                                        className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
+                                        className={`box-border h-full w-full border border-black object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
                                       />
                                     </div>
                                     <label className="flex items-center gap-1 text-[10px] text-slate-500">
@@ -3234,7 +3278,7 @@ export default function ColoringBooksPage() {
                                   alt={`Page ${activePickerPageIndex + 1} attempt ${index + 1}`}
                                   crossOrigin="anonymous"
                                   onClick={handleSampleColorFromImageClick}
-                                  className={`h-full w-full object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
+                                  className={`box-border h-full w-full border border-black object-cover ${editorTool === "picker" || isAltColorPickerActive ? "cursor-crosshair" : ""}`}
                                 />
                                 <div className="absolute inset-x-0 bottom-0 bg-black/55 p-1 text-[9px] font-medium text-white backdrop-blur-sm">
                                   <div>P{activePickerPageIndex + 1} V{index + 1}</div>

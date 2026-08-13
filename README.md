@@ -118,6 +118,13 @@ GEMINI_API_KEY=...
 OPENAI_API_KEY=...
 TAVILY_API_KEY=tvly-...
 
+# CLOUDPRINTER PRICE LOOKUP (server-side only, optional)
+CLOUDPRINTER_API_KEY=...
+# Optional override. The default matches Textbook PB S200 mm S BW TNR.
+# CLOUDPRINTER_PRICE_LOOKUP_TEMPLATE='...'
+# Optional shipping level override. Defaults to cp_ground.
+# CLOUDPRINTER_SHIPPING_LEVEL=cp_fast
+
 # AUTH
 BYPASS_AUTH=true # Set to true to skip Google Sign-in and email check
 ```

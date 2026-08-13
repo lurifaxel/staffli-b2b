@@ -11,7 +11,9 @@
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:install": "playwright install chromium",
     "db:apply": "node scripts/db-apply.mjs",
-    "db:verify": "node scripts/db-verify.mjs"
+    "db:verify": "node scripts/db-verify.mjs",
+    "cloudprinter:prices": "node scripts/cloudprinter-prices.mjs",
+    "test:cloudprinter": "node --test tests/cloudprinter-prices.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^1.35.0",

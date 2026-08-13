@@ -164,6 +164,14 @@ Run the suite:
 npm run test:e2e
 ```
 
+CloudPrinter price lookup:
+
+```bash
+npm run cloudprinter:prices
+```
+
+The script checks quantities 50, 100, 250, 500, and 1000. It reads the API key only server-side from the ignored `.env.local` file. It never prints the key. The default matches Textbook PB S200 mm S BW TNR: 100gsm Offset, 250ECB cover, matte finish, and 24 pages. Set `CLOUDPRINTER_SHIPPING_LEVEL=cp_fast` when that is the available route. CloudPrinter's `price` includes product fees and VAT, but excludes shipping. The commercial cost therefore uses product price minus product VAT, plus shipping price minus shipping VAT. The table's MAIF prices are ex VAT. Run the calculation tests with `npm run test:cloudprinter`.
+
 Run it headed:
 
 ```bash

@@ -139,6 +139,8 @@ BYPASS_AUTH=true # Set to true to skip Google Sign-in and email check
 
 When mock mode is enabled, the app reads sample leads from `leads.csv`, stores CSV imports in-memory, and simulates draft/send actions without calling Supabase or IMAP.
 
+Lead CSVs are excluded from Git. Mock mode needs a local `leads.csv`; the repository does not provide sample records.
+
 ### 2. Installation
 
 ```bash

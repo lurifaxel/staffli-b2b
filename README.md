@@ -1,6 +1,14 @@
 # Staffli B2B tool
 
-A custom internal tool built to automate B2B sales workflows for Staffli. Staffli is a business that creates and sells coloring books for children. This application handles deep lead research using AI, manages image generation (PDFs/Images) via cloud storage, and interacts directly with One.com IMAP servers to generate email drafts. The PDFs created using this tool can be uploaded to a print provider for creating the final product and sent to customers.
+A custom internal tool for Staffli, a business that creates and sells coloring books for children. It brings lead research, outreach preparation, and custom coloring-book creation into one workflow.
+
+## How it works
+
+Users import or research leads, review organization context, and prepare email drafts through
+One.com IMAP. They can also create a coloring book for an organization by generating page
+prompts and image versions, arranging selected pages, and exporting a PDF. Supabase stores
+lead and book records and generated assets; AI and web-search providers supply research and
+image-generation features. The exported PDFs are intended for print-provider workflows.
 
 ## ⚡ Features
 
@@ -130,6 +138,8 @@ BYPASS_AUTH=true # Set to true to skip Google Sign-in and email check
 ```
 
 When mock mode is enabled, the app reads sample leads from `leads.csv`, stores CSV imports in-memory, and simulates draft/send actions without calling Supabase or IMAP.
+
+Lead CSVs are excluded from Git. Mock mode needs a local `leads.csv`; the repository does not provide sample records.
 
 ### 2. Installation
 
@@ -373,3 +383,7 @@ Since you have experience with Modal, this is a very strong option, especially i
 
 ### Suggestion for "Assistant" feel:
 Regardless of the backend choice, you can add a simple "Chat/Command" interface (using Vercel AI SDK) that lets you type: *"Find 5 leads in the Swedish Construction industry"*—this would write rows to Supabase, which then triggers the background workflow (or calls the Modal endpoint).
+
+## Copyright and use
+
+Copyright © 2026 Axel Norell. All rights reserved. This repository is shared publicly for viewing and evaluation. No permission is granted to use, copy, modify, distribute, or create derivative works from its contents.
